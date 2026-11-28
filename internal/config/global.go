@@ -28,6 +28,22 @@ type Global struct {
 	Egress     Egress     `json:"egress"`
 	Jira       Jira       `json:"jira"`
 	GitHub     GitHub     `json:"github"`
+	Closeout   Closeout   `json:"closeout"`
+}
+
+// Closeout says how long a finished ticket's record is kept in each form
+// (docs/formats.md §17). The periods run from the day the ticket finished.
+//
+// A Global built by hand (a test) with zeros gets the defaults from WithDefaults.
+type Closeout struct {
+	// TranscriptsRawDays is how long the agents' transcripts stay as they were written;
+	// after it they are gzipped.
+	TranscriptsRawDays int `json:"transcripts_raw_days"`
+	// TranscriptsKeepDays is how long the compressed transcripts are kept; after it they
+	// are deleted, the ticket's stats being kept in closeout.json.
+	TranscriptsKeepDays int `json:"transcripts_keep_days"`
+	// BuildCacheKeepGB is what the Docker build cache is cut down to after a closeout.
+	BuildCacheKeepGB int `json:"build_cache_keep_gb"`
 }
 
 // GitHub says where to read issues from for `rig new --from github:owner/repo#123`. The
@@ -118,6 +134,21 @@ type Egress struct {
 	DefaultPorts []int    `json:"default_ports"`
 }
 
+// WithDefaults replaces a zero setting with its default.
+func (c Closeout) WithDefaults() Closeout {
+	d := defaultGlobal("").Closeout
+	if c.TranscriptsRawDays == 0 {
+		c.TranscriptsRawDays = d.TranscriptsRawDays
+	}
+	if c.TranscriptsKeepDays == 0 {
+		c.TranscriptsKeepDays = d.TranscriptsKeepDays
+	}
+	if c.BuildCacheKeepGB == 0 {
+		c.BuildCacheKeepGB = d.BuildCacheKeepGB
+	}
+	return c
+}
+
 // Locations under the rig home (docs/formats.md §2).
 func (g Global) SocketPath() string { return filepath.Join(g.Paths.Home, "rigd.sock") }
 func (g Global) PIDPath() string    { return filepath.Join(g.Paths.Home, "rigd.pid") }
@@ -154,11 +185,12 @@ func defaultGlobal(userHome string) Global {
 				Push:  domain.PushPolicy{Mode: domain.PushPR},
 			},
 		},
-		Limits:  Limits{MaxActiveTickets: 8},
-		Paths:   Paths{Home: filepath.Join(userHome, ".rig")},
-		Egress:  Egress{DefaultAllow: []string{"api.anthropic.com"}, DefaultPorts: []int{443}},
-		Secrets: Secrets{KeychainService: "rig"},
-		Docker:  Docker{PortRange: PortRange{Min: 41000, Max: 41999}, AgentBase: "debian:bookworm-slim", ClaudeVersion: "latest", AgentPidsLimit: 4096},
+		Limits:   Limits{MaxActiveTickets: 8},
+		Paths:    Paths{Home: filepath.Join(userHome, ".rig")},
+		Egress:   Egress{DefaultAllow: []string{"api.anthropic.com"}, DefaultPorts: []int{443}},
+		Secrets:  Secrets{KeychainService: "rig"},
+		Docker:   Docker{PortRange: PortRange{Min: 41000, Max: 41999}, AgentBase: "debian:bookworm-slim", ClaudeVersion: "latest", AgentPidsLimit: 4096},
+		Closeout: Closeout{TranscriptsRawDays: 30, TranscriptsKeepDays: 365, BuildCacheKeepGB: 10},
 	}
 }
 
@@ -468,6 +500,9 @@ func validateGlobal(g Global) []string {
 	}
 	if g.Docker.AgentPidsLimit < 1 {
 		add("docker.agent_pids_limit: %d must be at least 1", g.Docker.AgentPidsLimit)
+	}
+	if c := g.Closeout; c.TranscriptsRawDays < 1 || c.TranscriptsKeepDays < c.TranscriptsRawDays || c.BuildCacheKeepGB < 1 {
+		add("closeout: transcripts_raw_days (%d) and build_cache_keep_gb (%d) must be at least 1, and transcripts_keep_days (%d) cannot be less than transcripts_raw_days", c.TranscriptsRawDays, c.BuildCacheKeepGB, c.TranscriptsKeepDays)
 	}
 	if g.Docker.ClaudeVersion == "" {
 		add("docker.claude_version: required (use \"latest\" for the newest)")

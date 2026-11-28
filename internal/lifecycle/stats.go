@@ -83,7 +83,7 @@ func (m *Manager) ticketStats(ctx context.Context, l loaded) api.TicketStats {
 		if c := st.Services[svc.Name].Agent.Cost; c != nil {
 			a.CostUSD = c.USD
 		}
-		if t, err := m.transcript(agentConfigDir(l.dir, svc.Name)); err == nil {
+		if t, err := m.agentTranscript(l.dir, svc.Name); err == nil {
 			a.Tokens = api.TokenCount(t.Tokens)
 			a.Requests, a.Models, a.AgentSeconds = t.Requests, t.Models, t.WorkSeconds
 		}
@@ -247,12 +247,22 @@ func (m *Manager) transcript(configDir string) (usage.Transcript, error) {
 	return t, err
 }
 
+// agentTranscript is an agent's transcript numbers: read from its transcripts, or, once
+// closeout has deleted them, the numbers it kept (so a total never changes).
+func (m *Manager) agentTranscript(ticketDir, service string) (usage.Transcript, error) {
+	if rec, ok := readCloseout(ticketDir); ok && rec.Transcripts == transcriptsDeleted {
+		a := rec.Agents[service]
+		return usage.Transcript{Tokens: usage.Tokens(a.Tokens), Requests: a.Requests, Models: a.Models, WorkSeconds: a.AgentSeconds}, nil
+	}
+	return m.transcript(agentConfigDir(ticketDir, service))
+}
+
 // AgentSeconds is the time a ticket's agents spent working, the number rig stats
 // reports for it, cheap enough to ask on every refresh.
 func (m *Manager) AgentSeconds(t domain.Ticket, st state.State) int64 {
 	var total int64
 	for _, name := range agentNames(t, st) {
-		if tr, err := m.transcript(agentConfigDir(filepath.Join(m.opts.Dir, t.ID), name)); err == nil {
+		if tr, err := m.agentTranscript(filepath.Join(m.opts.Dir, t.ID), name); err == nil {
 			total += tr.WorkSeconds
 		}
 	}

@@ -571,7 +571,6 @@ func (f *FakeDocker) DiskUsage(ctx context.Context) (docker.DiskUsage, error) {
 	return u, nil
 }
 
-
 func (f *FakeDocker) ImageExists(ctx context.Context, ref string) (bool, error) {
 	unlock, err := f.begin(ctx)
 	if err != nil {

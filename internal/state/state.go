@@ -38,8 +38,11 @@ type State struct {
 	// SyncReturn is the phase a sync moved a reviewed ticket back from; when a round
 	// passes on the merged work rig moves the ticket there. Any other move clears it.
 	SyncReturn domain.Phase `json:"sync_return,omitempty"`
-	CreatedAt  time.Time    `json:"created_at"`
-	UpdatedAt  time.Time    `json:"updated_at"`
+	// AbandonedAt is when a stop with abandon ended the ticket for good: it counts as
+	// finished, like a done ticket, and may be closed out.
+	AbandonedAt time.Time `json:"abandoned_at,omitempty"`
+	CreatedAt   time.Time `json:"created_at"`
+	UpdatedAt   time.Time `json:"updated_at"`
 
 	unknown map[string]json.RawMessage
 }

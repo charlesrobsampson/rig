@@ -23,6 +23,8 @@ const (
 	MethodTicketNew         = "ticket.new"
 	MethodTicketStart       = "ticket.start"
 	MethodTicketStop        = "ticket.stop"
+	MethodTicketCloseout    = "ticket.closeout"
+	MethodDaemonGC          = "daemon.gc"
 	MethodGateList          = "gate.list"
 	MethodGateApprove       = "gate.approve"
 	MethodPhaseSet          = "phase.set"
@@ -62,7 +64,7 @@ var methods = map[string]bool{
 	MethodTransitionRequest: true, MethodTicketRework: true, MethodAgentAttach: true, MethodAgentMessage: true,
 	MethodAgentEvent: true, MethodAgentRecord: true, MethodJournalList: true, MethodTimelineList: true, MethodContractList: true, MethodContractAccept: true,
 	MethodContractReject: true, MethodContractAck: true, MethodContractPropose: true, MethodReviewDiff: true, MethodReviewerStatus: true, MethodTicketStats: true, MethodTicketSync: true, MethodReviewerStart: true, MethodReviewerDecide: true, MethodPushRun: true, MethodTestsRender: true, MethodTestsStep: true, MethodTestsSignoff: true,
-	MethodDockerPs: true, MethodLogsStream: true, MethodEventsSubscribe: true, MethodReconcileRun: true, MethodDaemonStop: true, MethodDaemonBusy: true,
+	MethodDockerPs: true, MethodLogsStream: true, MethodEventsSubscribe: true, MethodReconcileRun: true, MethodDaemonStop: true, MethodDaemonBusy: true, MethodTicketCloseout: true, MethodDaemonGC: true,
 }
 
 func KnownMethod(m string) bool { return methods[m] }
