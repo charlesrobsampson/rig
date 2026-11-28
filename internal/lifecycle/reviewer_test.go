@@ -537,3 +537,162 @@ func TestTouchedListsCommittedAndUncommittedWorkAndSkipsDoneTickets(t *testing.T
 		t.Errorf("a missing checkout touched %+v", got)
 	}
 }
+
+func TestARoundHasOneVerdictAndASecondIsRefused(t *testing.T) {
+	r := newReviewRig(t, "{}")
+	r.commit("a.txt", "first\n")
+	r.record("svc1", "review.ready", "", nil)
+	r.record("review", "review.result", "", finding("F1", "blocking", "crashes"))
+	if err := r.record("review", "verdict", "Blocking findings: 1", map[string]int{"round": 1}); err != nil {
+		t.Fatal(err)
+	}
+	before := r.review()
+	if err := r.record("review", "verdict", "No blocking findings", map[string]int{"round": 1}); err == nil {
+		t.Fatal("a second verdict for a finished round was taken")
+	}
+	after := r.review()
+	if after.Status != domain.ReviewFixing || after.Rounds[0].Verdict != "Blocking findings: 1" || after.Rounds[0].Verdict != before.Rounds[0].Verdict {
+		t.Errorf("review = %+v, want the first verdict kept", after)
+	}
+}
+
+func TestAPassIsRefusedWithAnOpenBlockingFinding(t *testing.T) {
+	r := newReviewRig(t, "{}")
+	r.commit("a.txt", "first\n")
+	r.record("svc1", "review.ready", "", nil)
+	r.record("review", "review.result", "", finding("F1", "blocking", "crashes"))
+	if err := r.record("review", "verdict", "No blocking findings", map[string]int{"round": 1}); err == nil {
+		t.Fatal("a pass with a blocking finding was taken")
+	}
+	if rv := r.review(); rv.Status != domain.ReviewReviewing || rv.Rounds[0].ReviewerDone {
+		t.Errorf("review = %+v, want the round still open", rv)
+	}
+}
+
+func TestALostRoundCountedAgainKeepsItsFindings(t *testing.T) {
+	r := newReviewRig(t, "{}")
+	r.commit("a.txt", "first\n")
+	r.record("svc1", "review.ready", "", nil)
+	r.record("review", "review.result", "", finding("F1", "blocking", "crashes"))
+	// The round is lost: rig restarted before anything pinned it again.
+	r.states.Update(filepath.Join(r.path, "state.json"), func(s *state.State) error {
+		s.Review.Status, s.Review.Commit = domain.ReviewReviewing, ""
+		s.Review.Rounds[0].Commit = ""
+		return nil
+	})
+	if err := r.record("svc1", "review.ready", "", nil); err != nil {
+		t.Fatal(err)
+	}
+	if rv := r.review(); rv.Round != 1 || len(rv.Rounds) != 1 {
+		t.Fatalf("review = %+v, want round 1 again", rv)
+	}
+	if err := r.record("review", "verdict", "No blocking findings", map[string]int{"round": 1}); err == nil {
+		t.Error("the recounted round passed over the finding journaled before the loss")
+	}
+	if rv := r.review(); rv.Status == domain.ReviewPassed {
+		t.Errorf("review = %+v, must not pass", rv)
+	}
+}
+
+func TestAnAnsweredQuestionLetsTheNextReadyStartTheNextRound(t *testing.T) {
+	r := newReviewRig(t, "{}")
+	r.commit("a.txt", "first\n")
+	r.record("svc1", "review.ready", "", nil)
+	r.record("review", "review.result", "", finding("F1", "blocking", "crashes"))
+	r.record("review", "verdict", "Blocking findings: 1", map[string]int{"round": 1})
+	r.record("svc1", "review.reply", "", map[string]string{"id": "F1", "status": "question", "reason": "which behaviour?"})
+	if rv := r.review(); rv.Status != domain.ReviewStopped || !rv.Asked {
+		t.Fatalf("review = %+v, want stopped on the question", rv)
+	}
+	r.commit("b.txt", "more\n")
+	if err := r.record("svc1", "review.ready", "", nil); err == nil || !strings.Contains(err.Error(), "answered") {
+		t.Fatalf("ready before the answer = %v, want refused naming the unanswered question", err)
+	}
+	line, _ := json.Marshal(map[string]any{"at": time.Now().UTC().Add(time.Second), "service": "svc1", "from": "human", "text": "use the empty-input path", "delivered": true})
+	f, err := os.OpenFile(filepath.Join(r.path, "messages.jsonl"), os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.Write(append(line, '\n'))
+	f.Close()
+	if err := r.record("svc1", "review.ready", "", nil); err != nil {
+		t.Fatalf("ready after the answer: %v", err)
+	}
+	if rv := r.review(); rv.Round != 2 || rv.Status != domain.ReviewReviewing {
+		t.Errorf("review = %+v, want round 2 running", rv)
+	}
+}
+
+// restarted is a second manager over the same ticket directory, as after a daemon restart.
+func (r *reviewRig) restarted() *lifecycle.Manager {
+	return lifecycle.New(lifecycle.Options{Dir: r.dir, States: r.states, Bus: r.bus,
+		Global: config.Global{Defaults: config.Defaults{BranchPrefix: "rig/"}}})
+}
+
+func TestAVerdictStaysTheRoundsOnlyOneAfterARestartOrAStateReset(t *testing.T) {
+	r := newReviewRig(t, "{}")
+	r.commit("a.txt", "first\n")
+	r.record("svc1", "review.ready", "", nil)
+	r.record("review", "review.result", "", finding("F1", "blocking", "crashes"))
+	r.record("review", "verdict", "Blocking findings: 1", map[string]int{"round": 1})
+	// Whatever reset the cached flags (a restart, a rewrite), the journal still has the verdict.
+	r.states.Update(filepath.Join(r.path, "state.json"), func(s *state.State) error {
+		s.Review.Status = domain.ReviewReviewing
+		s.Review.Rounds[0].ReviewerDone = false
+		return nil
+	})
+	lc2 := r.restarted()
+	journal.Append(r.path, api.JournalRecord{At: time.Now().UTC(), Ticket: "demo", Service: "review", Source: api.JournalSourceContainer, Kind: "verdict", Text: "No blocking findings", Data: json.RawMessage(`{"round":1}`)})
+	if err := lc2.ReviewRecord("demo", "review", "verdict", "No blocking findings", json.RawMessage(`{"round":1}`)); err == nil {
+		t.Fatal("a second verdict was taken after the flags were reset")
+	}
+	if rv := r.review(); rv.Rounds[0].ReviewerDone || rv.Rounds[0].Verdict != "Blocking findings: 1" {
+		t.Errorf("review = %+v, want the first verdict kept and nothing closed", rv)
+	}
+}
+
+func TestAMessageBeforeTheStopOrUndeliveredOrFromRigDoesNotAnswer(t *testing.T) {
+	r := newReviewRig(t, "{}")
+	r.commit("a.txt", "first\n")
+	r.record("svc1", "review.ready", "", nil)
+	r.record("review", "review.result", "", finding("F1", "blocking", "crashes"))
+	r.record("review", "verdict", "Blocking findings: 1", map[string]int{"round": 1})
+	r.record("svc1", "review.reply", "", map[string]string{"id": "F1", "status": "question", "reason": "which?"})
+	stop := r.review().At
+	r.commit("b.txt", "more\n")
+	send := func(at time.Time, from string, delivered bool) {
+		line, _ := json.Marshal(map[string]any{"at": at, "service": "svc1", "from": from, "text": "x", "delivered": delivered})
+		f, err := os.OpenFile(filepath.Join(r.path, "messages.jsonl"), os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600)
+		if err != nil {
+			t.Fatal(err)
+		}
+		f.Write(append(line, '\n'))
+		f.Close()
+	}
+	send(stop.Add(-time.Minute), "human", true)
+	send(stop.Add(time.Minute), "human", false)
+	send(stop.Add(time.Minute), "rig", true)
+	if err := r.record("svc1", "review.ready", "", nil); err == nil {
+		t.Fatal("a message that does not answer let the loop resume")
+	}
+	send(stop.Add(time.Minute), "human", true)
+	if err := r.record("svc1", "review.ready", "", nil); err != nil {
+		t.Fatalf("a delivered person message after the stop: %v", err)
+	}
+}
+
+func TestARefusedVerdictForAnotherRoundDoesNotUseUpTheRoundsVerdict(t *testing.T) {
+	r := newReviewRig(t, "{}")
+	r.commit("a.txt", "first\n")
+	r.record("svc1", "review.ready", "", nil)
+	r.record("review", "review.result", "", finding("F1", "blocking", "crashes"))
+	if err := r.record("review", "verdict", "Blocking findings: 1", map[string]int{"round": 2}); err == nil {
+		t.Fatal("a verdict for round 2 was taken in round 1")
+	}
+	if err := r.record("review", "verdict", "Blocking findings: 1", map[string]int{"round": 1}); err != nil {
+		t.Fatalf("the right verdict after a wrong-round one: %v", err)
+	}
+	if rv := r.review(); rv.Status != domain.ReviewFixing {
+		t.Errorf("review = %+v, want fixing", rv)
+	}
+}
