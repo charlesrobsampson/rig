@@ -228,6 +228,12 @@ func TestTheBuiltRecipeInstallsTmuxOnBothPackageManagers(t *testing.T) {
 				continue
 			}
 			found = true
+			// The command ends at the first separator or shell keyword.
+			for _, end := range []string{";", "&&", " elif ", " else ", " fi"} {
+				if i := strings.Index(after, end); i >= 0 {
+					after = after[:i]
+				}
+			}
 			words := strings.FieldsFunc(after, func(r rune) bool { return r == ' ' || r == ';' || r == '&' })
 			has := false
 			for _, w := range words {
