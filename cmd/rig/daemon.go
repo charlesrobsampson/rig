@@ -223,6 +223,7 @@ func (a *app) runDaemon(cmd *cobra.Command, _ []string) error {
 		dk = dockercli.New(dockercli.Options{})
 	}
 	dk = docker.Scoped(dk, g.Paths.Home)
+	daemon.RegisterPsHandler(srv, reg, dk, a.ownVessel(), clk.Now)
 	rigBinary, _ := os.Executable()
 	agentEnv := map[string]string{"RIG_HOME": g.Paths.Home}
 	if a.configPath != "" {

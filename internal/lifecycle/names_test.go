@@ -1,6 +1,9 @@
 package lifecycle_test
 
 import (
+	"os"
+	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 
@@ -161,8 +164,42 @@ func TestNoLookupIsByName(t *testing.T) {
 	if got := strings.Join(names(dk), " "); got != "rig-default-demo-coder rig-default-demo-dep-db rig-default-demo-egress rig-default-demo-svc-svc1" {
 		t.Fatalf("containers = %s", got)
 	}
+	dk.Print("rig-default-demo-svc-svc1", "hello")
+	for _, service := range []string{"", "svc1", "db", "proxy"} {
+		var lines int
+		err := f.lc.StreamLogs(ctx, api.LogsParams{Ticket: "demo", Service: service}, func(any) error { lines++; return nil })
+		if err != nil {
+			t.Errorf("logs of %q: %v", service, err)
+		}
+		if service == "svc1" && lines != 1 {
+			t.Errorf("logs of svc1: %d lines, want 1", lines)
+		}
+	}
 	f.mustStop("demo", false, false)
 	if left := names(dk); len(left) != 0 {
 		t.Errorf("stop left %v", left)
+	}
+}
+
+// A second guard beside IDsOnly, for the paths a test does not run: no code that
+// manages containers passes a name (a variable called name, or a Name field) to Docker.
+func TestNoSourceLooksAContainerUpByName(t *testing.T) {
+	bad := regexp.MustCompile(`\.(Inspect|Start|Stop|Remove)Container\(\w+, (name|[\w.]*\.Name)\b|\.(Logs|ContainerPids|ContainerStats|Exec)\(\w+, (name|[\w.]*\.Name)\b`)
+	for _, dir := range []string{".", "../egress", "../reconcile", "../docker/network"} {
+		files, _ := filepath.Glob(filepath.Join(dir, "*.go"))
+		for _, f := range files {
+			if strings.HasSuffix(f, "_test.go") {
+				continue
+			}
+			src, err := os.ReadFile(f)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for i, line := range strings.Split(string(src), "\n") {
+				if bad.MatchString(line) {
+					t.Errorf("%s:%d looks a container up by name: %s", f, i+1, strings.TrimSpace(line))
+				}
+			}
+		}
 	}
 }

@@ -1,11 +1,9 @@
 package main
 
 import (
-	"context"
 	"fmt"
 	"io"
 	"os"
-	"sort"
 	"strings"
 	"text/tabwriter"
 	"time"
@@ -15,28 +13,7 @@ import (
 	"github.com/charlesrobsampson/rig/internal/api"
 	"github.com/charlesrobsampson/rig/internal/config"
 	"github.com/charlesrobsampson/rig/internal/docker"
-	"github.com/charlesrobsampson/rig/internal/docker/dockercli"
-	"github.com/charlesrobsampson/rig/internal/domain"
-	"github.com/charlesrobsampson/rig/internal/registry"
-	"github.com/charlesrobsampson/rig/internal/state"
 )
-
-// psRow is one container in `rig ps`. Pointers are absent (not zero) when not measured.
-type psRow struct {
-	Vessel    string   `json:"vessel"`
-	Ticket    string   `json:"ticket"`
-	Role      string   `json:"role"`
-	Service   string   `json:"service,omitempty"`
-	Title     string   `json:"title"`
-	Phase     string   `json:"phase,omitempty"`
-	Agent     string   `json:"agent,omitempty"`
-	Container string   `json:"container"`
-	State     string   `json:"state"`
-	Pids      *int     `json:"pids,omitempty"`
-	MemBytes  *int64   `json:"mem_bytes,omitempty"`
-	CostUSD   *float64 `json:"cost_usd,omitempty"`
-	UpSeconds *int64   `json:"up_seconds,omitempty"`
-}
 
 func newPsCmd(a *app) *cobra.Command {
 	var all bool
@@ -47,36 +24,48 @@ func newPsCmd(a *app) *cobra.Command {
 
 VESSEL, TICKET, ROLE (coder, reviewer, tester, service, dependency, egress), TITLE and
 PHASE say what a container is: Docker's own labels (docker ps shows them too; see
-docs/formats.md for a --format line), with the PHASE and TITLE rig has now when the
-vessel's tickets can be read (the label holds the phase the container was made in).
-AGENT is working, idle or exited for an agent's container. PIDS and MEM are what
+docs/formats.md for a --format line), with the TITLE and PHASE the vessel's ticket has
+now. AGENT is working, idle or exited for an agent's container. PIDS and MEM are what
 "docker stats --no-stream" reports, COST is what the agent's harness reports, UP is how
-long the container has been running. A dash is "not measured". No daemon is started.`,
+long the container has been running. A dash is "not measured".
+
+--all asks every registered vessel whose daemon runs, and says which do not.`,
 		Args: usageArgs(cobra.NoArgs),
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			rows, err := a.psRows(cmd.Context(), all)
+			results, notes, err := a.psResults(cmd, all)
 			if err != nil {
 				return err
 			}
-			if a.json {
-				if rows == nil {
-					rows = []psRow{}
+			for _, n := range notes {
+				fmt.Fprintln(cmd.ErrOrStderr(), n)
+			}
+			if !all {
+				if a.json {
+					return printJSON(cmd.OutOrStdout(), results[0])
 				}
-				return printJSON(cmd.OutOrStdout(), rows)
+				writePsTable(cmd.OutOrStdout(), results[0].Containers)
+				return nil
+			}
+			var rows []api.PsRow
+			for _, r := range results {
+				rows = append(rows, r.Containers...)
+			}
+			if a.json {
+				return printJSON(cmd.OutOrStdout(), api.PsResult{Containers: nonNil(rows)})
 			}
 			writePsTable(cmd.OutOrStdout(), rows)
 			return nil
 		},
 	}
-	cmd.Flags().BoolVar(&all, "all", false, "every vessel's containers, not only this vessel's")
+	cmd.Flags().BoolVar(&all, "all", false, "every registered vessel's containers, not only this vessel's")
 	return cmd
 }
 
-func (a *app) dockerClient() docker.Docker {
-	if a.deps.docker != nil {
-		return a.deps.docker
+func nonNil(rows []api.PsRow) []api.PsRow {
+	if rows == nil {
+		return []api.PsRow{}
 	}
-	return dockercli.New(dockercli.Options{})
+	return rows
 }
 
 // ownVessel is the name this app's vessel goes by in container names and labels: the
@@ -101,166 +90,47 @@ func (a *app) ownVessel() string {
 	return config.DefaultVessel
 }
 
-func (a *app) psRows(ctx context.Context, all bool) ([]psRow, error) {
-	dk := a.dockerClient()
-	list, err := dk.ListContainers(ctx, map[string]string{docker.LabelTicket: ""})
-	if err != nil {
-		return nil, fmt.Errorf("list containers: %w", err)
-	}
-	own := a.ownVessel()
-	if !all {
-		g, err := a.global()
+// psResults asks the daemon of this vessel for its containers; with all, also the
+// daemon of every other registered vessel that runs (the others are named in notes).
+func (a *app) psResults(cmd *cobra.Command, all bool) ([]api.PsResult, []string, error) {
+	ask := func(app *app, autostart bool) (api.PsResult, error) {
+		c, err := app.connect(cmd.Context(), autostart)
 		if err != nil {
-			return nil, err
+			return api.PsResult{}, err
 		}
-		kept := list[:0:0]
-		for _, c := range list {
-			if c.Labels[docker.LabelHome] == g.Paths.Home {
-				kept = append(kept, c)
-			}
-		}
-		list = kept
-	}
-	tickets := map[string]map[string]api.TicketSummary{} // by vessel
-	lookup := func(vessel string) map[string]api.TicketSummary {
-		if t, ok := tickets[vessel]; ok {
-			return t
-		}
-		t := a.vesselSummaries(ctx, vessel, own)
-		tickets[vessel] = t
-		return t
-	}
-	var rows []psRow
-	for _, c := range list {
-		vessel := c.Labels[docker.LabelVessel]
-		if vessel == "" && !all {
-			vessel = own // made before containers carried the vessel
-		}
-		row := psRow{Vessel: vessel, Ticket: c.Labels[docker.LabelTicket], Service: c.Labels[docker.LabelService],
-			Title: c.Labels[docker.LabelTitle], Phase: c.Labels[docker.LabelPhase], Container: c.Name, State: string(c.State)}
-		row.Role = psRole(c.Labels)
-		var sum *api.TicketSummary
-		if vessel != "" {
-			if t, ok := lookup(vessel)[row.Ticket]; ok {
-				sum = &t
-			}
-		}
-		if sum != nil {
-			if sum.Title != "" {
-				row.Title = sum.Title
-			}
-			if sum.Phase != "" {
-				row.Phase = string(sum.Phase)
-			}
-		}
-		if docker.IsAgentRole(row.Role) {
-			row.Agent = "exited"
-			if c.State == docker.StateRunning {
-				row.Agent = "-"
-				if sum != nil {
-					for _, s := range sum.Services {
-						if s.Name == row.Service {
-							row.CostUSD = s.CostUSD
-							if s.AgentState != "" {
-								row.Agent = string(s.AgentState)
-							}
-						}
-					}
-				}
-			}
-		}
-		if c.State == docker.StateRunning {
-			if st, err := dk.ContainerStats(ctx, c.ID); err == nil {
-				row.Pids, row.MemBytes = &st.Pids, &st.MemBytes
-			}
-			if !c.Started.IsZero() {
-				up := int64(a.now().Sub(c.Started).Seconds())
-				if up < 0 {
-					up = 0
-				}
-				row.UpSeconds = &up
-			}
-		}
-		rows = append(rows, row)
-	}
-	sort.SliceStable(rows, func(i, j int) bool {
-		x, y := rows[i], rows[j]
-		if x.Vessel != y.Vessel {
-			return x.Vessel < y.Vessel
-		}
-		if x.Ticket != y.Ticket {
-			return x.Ticket < y.Ticket
-		}
-		if x.Role != y.Role {
-			return x.Role < y.Role
-		}
-		return x.Container < y.Container
-	})
-	return rows, nil
-}
-
-// psRole is the role of a container as it is shown: a container made before the roles
-// were split has "agent" (a reviewer or tester by its service) or "proxy".
-func psRole(labels map[string]string) string {
-	switch role := labels[docker.LabelRole]; role {
-	case docker.RoleAgent:
-		switch labels[docker.LabelService] {
-		case domain.ReviewerService:
-			return docker.RoleReviewer
-		case domain.TesterService:
-			return docker.RoleTester
-		}
-		return docker.RoleCoder
-	case docker.RoleProxy:
-		return docker.RoleEgress
-	default:
-		return role
-	}
-}
-
-// vesselSummaries reads a vessel's tickets without starting its daemon: from the
-// daemon when it runs, else from the ticket files. Nothing readable is an empty map.
-func (a *app) vesselSummaries(ctx context.Context, vessel, own string) map[string]api.TicketSummary {
-	target := *a
-	switch {
-	case vessel == own:
-	default:
-		found := false
-		if fleet, user, err := loadFleet(); err == nil {
-			for _, h := range fleet.All(user) {
-				if h.Name == vessel {
-					target.configPath, target.vesselName, found = h.Config, h.Name, true
-				}
-			}
-		}
-		if !found {
-			return nil
-		}
-	}
-	out := map[string]api.TicketSummary{}
-	if c, err := target.connect(ctx, false); err == nil {
 		defer c.Close()
-		var res api.TicketListResult
-		if err := c.Call(ctx, api.MethodTicketList, nil, &res); err == nil {
-			for _, t := range res.Tickets {
-				out[t.ID] = t
-			}
-			return out
-		}
+		var res api.PsResult
+		err = c.Call(cmd.Context(), api.MethodDockerPs, nil, &res)
+		return res, err
 	}
-	g, err := target.global()
+	if !all {
+		res, err := ask(a, true)
+		if err != nil {
+			return nil, nil, err
+		}
+		res.Containers = nonNil(res.Containers)
+		return []api.PsResult{res}, nil, nil
+	}
+	fleet, user, err := loadFleet()
 	if err != nil {
-		return nil
+		return nil, nil, err
 	}
-	if tickets, err := registry.New(g.TicketsDir(), state.NewManager(a.deps.clock)).List(); err == nil {
-		for _, t := range tickets {
-			out[t.ID] = t
+	var results []api.PsResult
+	var notes []string
+	for _, h := range visibleVessels(fleet, user) {
+		sub := *a
+		sub.configPath, sub.vesselName = h.Config, h.Name
+		res, err := ask(&sub, false)
+		if err != nil {
+			notes = append(notes, fmt.Sprintf("%s: %v", h.Name, err))
+			continue
 		}
+		results = append(results, res)
 	}
-	return out
+	return results, notes, nil
 }
 
-func writePsTable(w io.Writer, rows []psRow) {
+func writePsTable(w io.Writer, rows []api.PsRow) {
 	if len(rows) == 0 {
 		fmt.Fprintln(w, "no rig containers")
 		return
@@ -304,11 +174,10 @@ func writePsTable(w io.Writer, rows []psRow) {
 }
 
 func psBytes(n int64) string {
-	const mi = 1 << 20
 	if n >= 1<<30 {
 		return fmt.Sprintf("%.1fGiB", float64(n)/(1<<30))
 	}
-	return fmt.Sprintf("%.0fMiB", float64(n)/mi)
+	return fmt.Sprintf("%.0fMiB", float64(n)/(1<<20))
 }
 
 func psDuration(d time.Duration) string {

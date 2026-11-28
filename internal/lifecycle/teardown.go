@@ -50,7 +50,7 @@ func (m *Manager) teardown(ctx context.Context, id string, l loaded, force bool)
 
 	after := m.ticketObjects(ctx, id)
 	for name := range before {
-		if !after[name] && (strings.HasPrefix(name, "container ") || strings.HasPrefix(name, "network ")) {
+		if !after[name] {
 			removed = append(removed, name)
 		}
 	}
@@ -68,12 +68,29 @@ func (m *Manager) ticketObjects(ctx context.Context, id string) map[string]bool 
 	if list, err := m.opts.Docker.ListContainers(ctx, labels); err == nil {
 		for _, c := range list {
 			out["container "+c.Name] = true
-			out[docker.Class(c.Labels[docker.LabelRole])+"/"+c.Labels[docker.LabelService]] = true
 		}
 	}
 	if list, err := m.opts.Docker.ListNetworks(ctx, labels); err == nil {
 		for _, n := range list {
 			out["network "+n.Name] = true
+		}
+	}
+	return out
+}
+
+// containerKey is what a container is for, however it is named: the class of its role
+// and its service.
+type containerKey struct{ class, service string }
+
+// ticketContainerKeys says which roles and services the ticket still has containers for.
+func (m *Manager) ticketContainerKeys(ctx context.Context, id string) map[containerKey]bool {
+	out := map[containerKey]bool{}
+	if m.opts.Docker == nil {
+		return out
+	}
+	if list, err := m.opts.Docker.ListContainers(ctx, map[string]string{docker.LabelTicket: id}); err == nil {
+		for _, c := range list {
+			out[containerKey{docker.Class(c.Labels[docker.LabelRole]), c.Labels[docker.LabelService]}] = true
 		}
 	}
 	return out
@@ -124,7 +141,8 @@ func (m *Manager) syncTornDown(ctx context.Context, l loaded) {
 		return
 	}
 	remaining := m.ticketObjects(ctx, l.id)
-	has := func(role, service string) bool { return remaining[role+"/"+service] }
+	held := m.ticketContainerKeys(ctx, l.id)
+	has := func(role, service string) bool { return held[containerKey{docker.Class(role), service}] }
 	m.opts.States.Update(l.statePath, func(s *state.State) error {
 		for _, svc := range l.ticket.Services {
 			if !has(docker.RoleService, svc.Name) {
