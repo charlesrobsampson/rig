@@ -12,7 +12,6 @@ import (
 	"github.com/charlesrobsampson/rig/internal/state"
 )
 
-func DependencyName(ticket, name string) string { return "rig-" + ticket + "-dep-" + name }
 
 // startDependencies runs the ticket's sidecars (a database, a queue) on its network
 // before any service, and waits for each to be up. A dependency that cannot start
@@ -32,17 +31,21 @@ func (m *Manager) startDependencies(ctx context.Context, l loaded, net *api.Netw
 		}
 	}
 	for _, dep := range l.ticket.Dependencies {
-		name := DependencyName(l.id, dep.Name)
+		name := m.dependencyName(l.id, dep.Name)
 		info := api.ServiceContainerInfo{Service: dep.Name, Name: name}
 
-		if existing, err := m.opts.Docker.InspectContainer(ctx, name); err == nil {
+		if existing, ok, err := m.findContainer(ctx, l.id, docker.RoleDependency, dep.Name); err != nil {
+			cleanup()
+			return nil, dockerError(fmt.Sprintf("dependency %s: look for the container", dep.Name), err)
+		} else if ok {
 			if existing.State == docker.StateRunning {
+				info.Name = existing.Name
 				info.ID, info.Running, info.Note = existing.ID, true, "already running"
 				m.recordDependency(l, dep.Name, existing.ID, domain.ServiceRunning)
 				out = append(out, info)
 				continue
 			}
-			if err := m.opts.Docker.RemoveContainer(ctx, name, true); err != nil {
+			if err := m.opts.Docker.RemoveContainer(ctx, existing.ID, true); err != nil {
 				cleanup()
 				return nil, dockerError(fmt.Sprintf("dependency %s: replace the stopped container", dep.Name), err)
 			}
@@ -51,7 +54,7 @@ func (m *Manager) startDependencies(ctx context.Context, l loaded, net *api.Netw
 		// A dependency sees only its own env: the ticket's env and secrets are for the
 		// services, and nothing of the dependency's is passed on to them.
 		c, err := m.opts.Docker.CreateContainer(ctx, docker.ContainerSpec{
-			Name: name, Image: dep.Image, Env: dep.Env, Labels: docker.Labels(l.id, dep.Name, docker.RoleDependency),
+			Name: name, Image: dep.Image, Env: dep.Env, Labels: m.labels(l, dep.Name, docker.RoleDependency),
 			Network: net.Name, Aliases: []string{dep.Name},
 		})
 		if err != nil {
@@ -65,7 +68,7 @@ func (m *Manager) startDependencies(ctx context.Context, l loaded, net *api.Netw
 		}
 		if err := m.waitDependencyUp(ctx, c.ID); err != nil {
 			msg := fmt.Sprintf("dependency %s: %v", dep.Name, err)
-			if tail := m.logTail(ctx, name); tail != "" {
+			if tail := m.logTail(ctx, l.id, docker.RoleDependency, dep.Name); tail != "" {
 				msg += "\nlast log lines:\n" + tail
 			}
 			m.recordDependency(l, dep.Name, "", domain.ServiceError)
@@ -146,12 +149,19 @@ func (m *Manager) removeDependencyContainers(ctx context.Context, id string, t d
 	}
 	var failures []error
 	for _, dep := range t.Dependencies {
-		name := DependencyName(id, dep.Name)
-		if err := m.opts.Docker.StopContainer(ctx, name, grace); err != nil && !errors.Is(err, docker.ErrNotFound) {
+		c, ok, err := m.findContainer(ctx, id, docker.RoleDependency, dep.Name)
+		if err != nil {
+			failures = append(failures, dockerError(fmt.Sprintf("dependency %s: look for its container", dep.Name), err))
+			continue
+		}
+		if !ok {
+			continue
+		}
+		if err := m.opts.Docker.StopContainer(ctx, c.ID, grace); err != nil && !errors.Is(err, docker.ErrNotFound) {
 			failures = append(failures, dockerError(fmt.Sprintf("dependency %s: stop its container", dep.Name), err))
 			continue
 		}
-		if err := m.opts.Docker.RemoveContainer(ctx, name, true); err != nil && !errors.Is(err, docker.ErrNotFound) {
+		if err := m.opts.Docker.RemoveContainer(ctx, c.ID, true); err != nil && !errors.Is(err, docker.ErrNotFound) {
 			failures = append(failures, dockerError(fmt.Sprintf("dependency %s: remove its container", dep.Name), err))
 		}
 	}

@@ -330,9 +330,10 @@ type containerJSON struct {
 	ID    string `json:"Id"`
 	Name  string `json:"Name"`
 	State struct {
-		Status   string `json:"Status"`
-		ExitCode int    `json:"ExitCode"`
-		Health   *struct {
+		Status    string `json:"Status"`
+		ExitCode  int    `json:"ExitCode"`
+		StartedAt string `json:"StartedAt"`
+		Health    *struct {
 			Status string `json:"Status"`
 		} `json:"Health"`
 	} `json:"State"`
@@ -389,6 +390,9 @@ func parseContainers(out string) ([]docker.ContainerInfo, error) {
 		}
 		if info.State != docker.StateExited {
 			info.ExitCode = 0
+		}
+		if t, err := time.Parse(time.RFC3339Nano, r.State.StartedAt); err == nil && t.Year() > 1 {
+			info.Started = t
 		}
 		info.Init = r.HostConfig.Init != nil && *r.HostConfig.Init
 		if l := r.HostConfig.PidsLimit; l != nil && *l > 0 {
@@ -494,6 +498,40 @@ func (c *Client) ContainerPids(ctx context.Context, nameOrID string) (int, error
 		return 0, fmt.Errorf("parse docker stats pids %q: %w", strings.TrimSpace(res.Stdout), err)
 	}
 	return n, nil
+}
+
+func (c *Client) ContainerStats(ctx context.Context, nameOrID string) (docker.ContainerStats, error) {
+	res, err := c.run(ctx, "stats", "--no-stream", "--format", "{{.PIDs}}|{{.MemUsage}}", nameOrID)
+	if err != nil {
+		return docker.ContainerStats{}, err
+	}
+	return parseStats(res.Stdout)
+}
+
+// parseStats reads "<pids>|<used> / <limit>", the memory in Docker's units (12.3MiB).
+func parseStats(out string) (docker.ContainerStats, error) {
+	line := strings.TrimSpace(out)
+	pids, mem, ok := strings.Cut(line, "|")
+	n, err := strconv.Atoi(strings.TrimSpace(pids))
+	if !ok || err != nil {
+		return docker.ContainerStats{}, fmt.Errorf("parse docker stats %q", line)
+	}
+	used, limit, _ := strings.Cut(mem, "/")
+	return docker.ContainerStats{Pids: n, MemBytes: parseBytes(used), MemLimit: parseBytes(limit)}, nil
+}
+
+func parseBytes(s string) int64 {
+	s = strings.TrimSpace(s)
+	i := len(s)
+	for i > 0 && (s[i-1] < '0' || s[i-1] > '9') && s[i-1] != '.' {
+		i--
+	}
+	v, err := strconv.ParseFloat(s[:i], 64)
+	if err != nil {
+		return 0
+	}
+	mult := map[string]float64{"B": 1, "kB": 1e3, "KB": 1e3, "MB": 1e6, "GB": 1e9, "TB": 1e12, "KiB": 1 << 10, "MiB": 1 << 20, "GiB": 1 << 30, "TiB": 1 << 40}[s[i:]]
+	return int64(v * mult)
 }
 
 func (c *Client) Exec(ctx context.Context, nameOrID string, spec docker.ExecSpec) (docker.ExecResult, error) {

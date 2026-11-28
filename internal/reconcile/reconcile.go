@@ -321,7 +321,7 @@ func orphanReason(tickets map[string]facts, ticket string, labels map[string]str
 		return "" // the ticket's own files cannot be read: do not guess
 	}
 	switch labels[docker.LabelRole] {
-	case docker.RoleService, docker.RoleAgent:
+	case docker.RoleService, docker.RoleAgent, docker.RoleCoder, docker.RoleReviewer, docker.RoleTester:
 		if svc := labels[docker.LabelService]; svc != "" && !hasService(f.ticket, svc) {
 			return fmt.Sprintf("ticket %q has no service %q", ticket, svc)
 		}

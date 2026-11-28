@@ -179,7 +179,7 @@ func TestTheTesterGetsItsOwnCopyOfThePinnedCommitInATmuxImage(t *testing.T) {
 	if dir == filepath.Join(r.path, "review") {
 		t.Fatal("the tester shares the reviewer's copy")
 	}
-	c, err := r.dk.InspectContainer(ctx, "rig-demo-tester-agent")
+	c, err := r.dk.InspectContainer(ctx, "rig-default-demo-tester")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -195,10 +195,10 @@ func TestTheTesterGetsItsOwnCopyOfThePinnedCommitInATmuxImage(t *testing.T) {
 	for _, b := range r.dk.Builds() {
 		tmux = tmux || strings.HasPrefix(b.Tag, "rig-agent-tmux:")
 	}
-	if !tmux || !strings.HasPrefix(r.dk.ContainerSpec("rig-demo-tester-agent").Image, "rig-agent-tmux:") {
-		t.Errorf("the tester did not run in the tmux image: %+v", r.dk.ContainerSpec("rig-demo-tester-agent"))
+	if !tmux || !strings.HasPrefix(r.dk.ContainerSpec("rig-default-demo-tester").Image, "rig-agent-tmux:") {
+		t.Errorf("the tester did not run in the tmux image: %+v", r.dk.ContainerSpec("rig-default-demo-tester"))
 	}
-	if rc := r.dk.ContainerSpec("rig-demo-review-agent"); strings.HasPrefix(rc.Image, "rig-agent-tmux:") {
+	if rc := r.dk.ContainerSpec("rig-default-demo-reviewer"); strings.HasPrefix(rc.Image, "rig-agent-tmux:") {
 		t.Error("the reviewer runs in the tmux image")
 	}
 
@@ -347,7 +347,7 @@ func TestTestResultIsOnTheTimelineAndStoppingRemovesTheTester(t *testing.T) {
 	if _, err := r.lc.Stop(ctx, api.TicketStopParams{ID: "demo"}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := r.dk.InspectContainer(ctx, "rig-demo-tester-agent"); err == nil {
+	if _, err := r.dk.InspectContainer(ctx, "rig-default-demo-tester"); err == nil {
 		t.Error("the tester's container is still there")
 	}
 	if _, err := os.Stat(filepath.Join(r.path, "tester")); !os.IsNotExist(err) {

@@ -156,7 +156,7 @@ func TestAReviewRoundGivesTheReviewerAPinnedCopyOfTheCodersCommit(t *testing.T) 
 		t.Errorf("node_modules was not copied: %q", got)
 	}
 
-	c, err := r.dk.InspectContainer(ctx, "rig-demo-review-agent")
+	c, err := r.dk.InspectContainer(ctx, "rig-default-demo-reviewer")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -357,7 +357,7 @@ func TestStoppingTheTicketRemovesTheReviewer(t *testing.T) {
 	if _, err := r.lc.Stop(ctx, api.TicketStopParams{ID: "demo"}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := r.dk.InspectContainer(ctx, "rig-demo-review-agent"); err == nil {
+	if _, err := r.dk.InspectContainer(ctx, "rig-default-demo-reviewer"); err == nil {
 		t.Error("the reviewer's container is still there")
 	}
 	if _, err := os.Stat(filepath.Join(r.path, "review")); !os.IsNotExist(err) {

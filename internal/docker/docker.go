@@ -17,16 +17,67 @@ const (
 	LabelTicket  = "rig.ticket"
 	LabelService = "rig.service"
 	LabelRole    = "rig.role"
+	// LabelVessel, LabelTitle and LabelPhase say what a container is for when a person
+	// reads `docker ps`: the vessel it belongs to, the ticket's title (cut at
+	// TitleMax) and the ticket's phase when the container was created.
+	LabelVessel = "rig.vessel"
+	LabelTitle  = "rig.title"
+	LabelPhase  = "rig.phase"
 )
+
+// TitleMax is how many characters of a ticket's title rig.title keeps.
+const TitleMax = 60
 
 // Roles for the rig.role label.
 const (
 	RoleService    = "service"
-	RoleAgent      = "agent"
+	RoleCoder      = "coder"
+	RoleReviewer   = "reviewer"
+	RoleTester     = "tester"
 	RoleDependency = "dependency"
-	RoleProxy      = "proxy"
+	RoleEgress     = "egress"
 	RoleNetwork    = "network"
+
+	// RoleAgent and RoleProxy are what containers made before R149 carry (and what
+	// rig's images are labelled with); Class reads them as the roles that replaced them.
+	RoleAgent = "agent"
+	RoleProxy = "proxy"
 )
+
+// Class is a role as a lookup compares it: coder, reviewer, tester and the old agent
+// are all "agent"; egress and the old proxy are "egress"; any other role is itself.
+func Class(role string) string {
+	switch role {
+	case RoleCoder, RoleReviewer, RoleTester, RoleAgent:
+		return RoleAgent
+	case RoleProxy, RoleEgress:
+		return RoleEgress
+	}
+	return role
+}
+
+// IsAgentRole says whether role is one of the agent containers' roles, old or new.
+func IsAgentRole(role string) bool { return Class(role) == RoleAgent }
+
+// Meta is what a container says about its ticket, for `docker ps`.
+func Meta(labels map[string]string, vessel, title, phase string) map[string]string {
+	if labels == nil {
+		labels = map[string]string{}
+	}
+	if vessel != "" {
+		labels[LabelVessel] = vessel
+	}
+	if r := []rune(title); len(r) > TitleMax {
+		title = string(r[:TitleMax])
+	}
+	if title != "" {
+		labels[LabelTitle] = title
+	}
+	if phase != "" {
+		labels[LabelPhase] = phase
+	}
+	return labels
+}
 
 // Labels builds the labels every object of a ticket carries; service may be empty
 // (networks and proxies belong to the ticket as a whole).
@@ -95,6 +146,8 @@ type Docker interface {
 	// ContainerPids is the number of processes (tasks) in a running container, zombies
 	// included: what its --pids-limit counts.
 	ContainerPids(ctx context.Context, nameOrID string) (int, error)
+	// ContainerStats is what `docker stats --no-stream` reports for a running container.
+	ContainerStats(ctx context.Context, nameOrID string) (ContainerStats, error)
 
 	// Exec runs a command to completion inside a running container.
 	Exec(ctx context.Context, nameOrID string, spec ExecSpec) (ExecResult, error)
@@ -151,6 +204,8 @@ type ContainerSpec struct {
 	// children. PidsLimit caps the container's processes (--pids-limit); 0 is no cap.
 	Init      bool
 	PidsLimit int
+	// Started is when the container last started (zero when it never has).
+	Started time.Time
 }
 
 // Mount is a bind mount from the host. The source must exist.
@@ -205,6 +260,8 @@ type ContainerInfo struct {
 	// Init and PidsLimit are what the container was created with (0 = no limit).
 	Init      bool
 	PidsLimit int
+	// Started is when the container last started (zero when it never has).
+	Started time.Time
 	// Ports are the bindings in effect; Host is the real port even if 0 was asked for.
 	Ports []PortBinding
 	// Networks maps each network the container is on to the names peers can reach it by.
@@ -230,4 +287,11 @@ type ExecResult struct {
 type LogOptions struct {
 	Tail   int // the last N lines; 0 means all
 	Follow bool
+}
+
+// ContainerStats is one reading of a running container's use.
+type ContainerStats struct {
+	Pids     int
+	MemBytes int64 // memory in use
+	MemLimit int64 // 0 when unlimited or unknown
 }

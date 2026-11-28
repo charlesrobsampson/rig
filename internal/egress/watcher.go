@@ -64,9 +64,13 @@ func (w *Watcher) Run(ctx context.Context) {
 }
 
 func (w *Watcher) scan(ctx context.Context, began time.Time) {
-	list, err := w.Docker.ListContainers(ctx, map[string]string{docker.LabelRole: docker.RoleProxy})
-	if err != nil {
-		return // Docker may be stopped; try again next time
+	var list []docker.ContainerInfo
+	for _, role := range []string{docker.RoleEgress, docker.RoleProxy} { // proxies made before R149 carry the second
+		got, err := w.Docker.ListContainers(ctx, map[string]string{docker.LabelRole: role})
+		if err != nil {
+			return // Docker may be stopped; try again next time
+		}
+		list = append(list, got...)
 	}
 	for _, c := range list {
 		if c.State != docker.StateRunning {

@@ -46,15 +46,15 @@ func TestTwoTicketsOfTheSameServiceRunSideBySide(t *testing.T) {
 	}
 
 	// Each service reaches its own sidecar under the same name.
-	ipA, errA := dk.Resolve("rig-alpha-svc1", "db")
-	ipB, errB := dk.Resolve("rig-beta-svc1", "db")
+	ipA, errA := dk.Resolve("rig-default-alpha-svc-svc1", "db")
+	ipB, errB := dk.Resolve("rig-default-beta-svc-svc1", "db")
 	if errA != nil || errB != nil || ipA == ipB {
 		t.Errorf("db resolves to %q (%v) from alpha and %q (%v) from beta", ipA, errA, ipB, errB)
 	}
-	if ip, _ := dk.Resolve("rig-alpha-svc1", "db"); ip != resolveName(t, dk, "rig-alpha-dep-db") {
+	if ip, _ := dk.Resolve("rig-default-alpha-svc-svc1", "db"); ip != resolveName(t, dk, "rig-default-alpha-dep-db") {
 		t.Errorf("alpha's db is not alpha's sidecar")
 	}
-	if _, err := dk.Resolve("rig-alpha-svc1", "rig-beta-dep-db"); err == nil {
+	if _, err := dk.Resolve("rig-default-alpha-svc-svc1", "rig-default-beta-dep-db"); err == nil {
 		t.Error("alpha can reach beta's sidecar by its container name")
 	}
 
@@ -67,7 +67,7 @@ func TestTwoTicketsOfTheSameServiceRunSideBySide(t *testing.T) {
 	if _, err := dk.InspectNetwork(ctx, "rig-alpha"); err == nil {
 		t.Error("alpha's network remains")
 	}
-	for _, name := range []string{"rig-beta-svc1", "rig-beta-dep-db"} {
+	for _, name := range []string{"rig-default-beta-svc-svc1", "rig-default-beta-dep-db"} {
 		if c, err := dk.InspectContainer(ctx, name); err != nil || c.State != docker.StateRunning {
 			t.Errorf("%s = %+v, %v; stopping alpha must not touch it", name, c, err)
 		}
@@ -75,7 +75,7 @@ func TestTwoTicketsOfTheSameServiceRunSideBySide(t *testing.T) {
 	if _, err := dk.InspectNetwork(ctx, "rig-beta"); err != nil {
 		t.Errorf("beta's network is gone: %v", err)
 	}
-	if _, err := dk.Resolve("rig-beta-svc1", "db"); err != nil {
+	if _, err := dk.Resolve("rig-default-beta-svc-svc1", "db"); err != nil {
 		t.Errorf("beta lost its sidecar: %v", err)
 	}
 	after := f.state("beta")
