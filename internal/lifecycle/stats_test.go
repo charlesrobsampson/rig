@@ -161,3 +161,19 @@ func mustRead(t *testing.T, path string) []byte {
 	}
 	return raw
 }
+
+func TestStatsIgnoreAnArchivedDiscardedTicket(t *testing.T) {
+	dir := filepath.Join(testkit.RealTempDir(t), "tickets")
+	clock := testkit.NewFakeClock(epoch)
+	states := state.NewManager(clock)
+	lc := lifecycle.New(lifecycle.Options{Dir: dir, States: states, Bus: events.NewBus(clock, 0), Clock: clock})
+	archive := filepath.Join(dir, "demo.discarded-20261106T120000Z")
+	os.MkdirAll(archive, 0o700)
+	if err := states.Create(filepath.Join(archive, "state.json"), state.State{TicketID: "demo"}); err != nil {
+		t.Fatal(err)
+	}
+	got, err := lc.Stats(ctx, api.StatsParams{})
+	if err != nil || len(got.Tickets) != 0 {
+		t.Errorf("stats = %+v, %v; an archive must not be a ticket", got.Tickets, err)
+	}
+}

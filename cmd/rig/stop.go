@@ -28,8 +28,9 @@ imports and marks the ticket stopped but leaves the directories in place.
 
 --discard is for a ticket whose work is not wanted (a trial run, a shakedown): nothing is
 imported, the checkouts are removed whatever they hold, and the ticket's branch is
-deleted from the main repository (unless it is checked out there). It asks first unless
---yes is given.`,
+deleted from the main repository (unless it is checked out there). The ticket's directory
+is kept as <id>.discarded-<time> in the tickets directory, and the id can be created
+again. It asks first unless --yes is given.`,
 		Args: usageArgs(cobra.ExactArgs(1)),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			p.ID = args[0]
@@ -65,6 +66,9 @@ deleted from the main repository (unless it is checked out there). It asks first
 			}
 			if len(res.Services) == 0 && len(res.Resources) == 0 {
 				fmt.Fprintf(cmd.OutOrStdout(), "%s is already stopped\n", p.ID)
+			}
+			if res.Archive != "" {
+				fmt.Fprintf(cmd.OutOrStdout(), "\narchived as: %s\n", res.Archive)
 			}
 			if len(res.Resources) > 0 {
 				fmt.Fprintf(cmd.OutOrStdout(), "\nremoved: %s\n", strings.Join(res.Resources, ", "))

@@ -143,7 +143,7 @@ func (a *Allocator) heldByOthers(ticket, service string) (map[int]bool, error) {
 	}
 	held := map[int]bool{}
 	for _, e := range entries {
-		if !e.IsDir() {
+		if !e.IsDir() || !domain.IsTicketDir(e.Name()) {
 			continue
 		}
 		st, err := a.opts.States.Load(filepath.Join(a.opts.Dir, e.Name(), "state.json"))

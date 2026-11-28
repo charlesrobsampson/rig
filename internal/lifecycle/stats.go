@@ -28,7 +28,7 @@ func (m *Manager) Stats(ctx context.Context, p api.StatsParams) (api.StatsResult
 			return api.StatsResult{}, err
 		}
 		for _, e := range entries {
-			if _, err := os.Stat(filepath.Join(m.opts.Dir, e.Name(), "state.json")); e.IsDir() && err == nil {
+			if _, err := os.Stat(filepath.Join(m.opts.Dir, e.Name(), "state.json")); e.IsDir() && domain.IsTicketDir(e.Name()) && err == nil {
 				ids = append(ids, e.Name())
 			}
 		}

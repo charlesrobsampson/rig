@@ -94,7 +94,7 @@ func (w *Watcher) Poll(ctx context.Context) {
 	seen := map[string]bool{}
 	now := w.opts.Clock.Now()
 	for _, e := range entries {
-		if !e.IsDir() {
+		if !e.IsDir() || !domain.IsTicketDir(e.Name()) {
 			continue
 		}
 		path := filepath.Join(w.opts.Dir, e.Name(), "contract.md")

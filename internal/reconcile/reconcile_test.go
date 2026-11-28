@@ -599,3 +599,20 @@ func TestReadersDoNotWaitForAPassThatIsCountingProcesses(t *testing.T) {
 		t.Fatal("the pass never finished")
 	}
 }
+
+func TestAnArchivedDiscardedTicketIsNotCheckedAsATicket(t *testing.T) {
+	f := newFixture(t)
+	gone := func(s *state.State) {
+		s.Services["api"] = state.ServiceState{Status: domain.ServiceRunning, ContainerID: "nothing", Agent: state.Agent{PaneID: "nothing"}}
+	}
+	dir := f.ticket("gone", gone)
+	if len(f.run(false).Drift) == 0 {
+		t.Fatal("setup: a ticket whose container is missing shows no drift")
+	}
+	if err := os.Rename(dir, dir+".discarded-20261106T120000Z"); err != nil {
+		t.Fatal(err)
+	}
+	if res := f.run(false); len(res.Drift) != 0 {
+		t.Errorf("the archive was read as a ticket: %+v", res.Drift)
+	}
+}

@@ -90,6 +90,7 @@ type Options struct {
 
 type Manager struct {
 	opts         Options
+	rename       func(from, to string) error // archives a discarded ticket; os.Rename unless a test replaces it
 	reg          *registry.Registry
 	ports        *ports.Allocator
 	agentImages  *agentimage.Builder
@@ -127,7 +128,7 @@ func New(o Options) *Manager {
 	if o.Timeline == nil {
 		o.Timeline = timeline.New(o.Clock.Now)
 	}
-	m := &Manager{opts: o, reg: registry.New(o.Dir, o.States), locks: map[string]*sync.Mutex{}, starting: map[string]bool{}, pending: map[string]bool{}}
+	m := &Manager{opts: o, rename: os.Rename, reg: registry.New(o.Dir, o.States), locks: map[string]*sync.Mutex{}, starting: map[string]bool{}, pending: map[string]bool{}}
 	m.bgCtx, m.bgCancel = context.WithCancel(context.Background())
 	if o.Docker != nil {
 		min, max := o.Global.Docker.PortRange.Min, o.Global.Docker.PortRange.Max

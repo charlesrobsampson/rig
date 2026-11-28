@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/charlesrobsampson/rig/internal/api"
+	"github.com/charlesrobsampson/rig/internal/domain"
 	"github.com/charlesrobsampson/rig/internal/state"
 )
 
@@ -61,7 +62,7 @@ func (m *Manager) activeTickets(except string) []string {
 	}
 	var out []string
 	for _, e := range entries {
-		if !e.IsDir() || e.Name() == except || strings.HasPrefix(e.Name(), ".") {
+		if !e.IsDir() || e.Name() == except || !domain.IsTicketDir(e.Name()) {
 			continue
 		}
 		st, err := m.opts.States.Load(filepath.Join(m.opts.Dir, e.Name(), "state.json"))
