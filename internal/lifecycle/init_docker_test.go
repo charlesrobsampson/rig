@@ -4,6 +4,8 @@ package lifecycle_test
 
 import (
 	"context"
+	"encoding/json"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -69,12 +71,30 @@ func TestStartOnARealContainerWithoutInitRecreatesItAndKeepsTheCheckout(t *testi
 		t.Fatal(err)
 	}
 
+	// A container made without --init has no Init key in its HostConfig, so decode the
+	// whole thing rather than naming the key in a template. The result reads
+	// "<id> <init> <pids limit> <running>".
 	inspect := func(name string) string {
-		out, err := exec.Command("docker", "inspect", "--format", "{{.Id}} {{json .HostConfig.Init}} {{.HostConfig.PidsLimit}} {{.State.Running}}", name).CombinedOutput()
+		out, err := exec.Command("docker", "inspect", "--format", "{{json .}}", name).CombinedOutput()
 		if err != nil {
 			t.Fatalf("docker inspect: %v: %s", err, out)
 		}
-		return strings.TrimSpace(string(out))
+		var c struct {
+			ID         string
+			HostConfig struct {
+				Init      *bool
+				PidsLimit *int64
+			}
+			State struct{ Running bool }
+		}
+		if err := json.Unmarshal(out, &c); err != nil {
+			t.Fatalf("docker inspect output: %v: %s", err, out)
+		}
+		var limit int64
+		if c.HostConfig.PidsLimit != nil {
+			limit = *c.HostConfig.PidsLimit
+		}
+		return fmt.Sprintf("%s %v %d %v", c.ID, c.HostConfig.Init != nil && *c.HostConfig.Init, limit, c.State.Running)
 	}
 	if got := inspect(name); !strings.HasSuffix(got, " true 4096 true") {
 		t.Fatalf("a container rig creates: %q, want init true and limit 4096", got)
