@@ -22,12 +22,6 @@ import (
 // logTail is how many of a container's last log lines an error carries.
 const logTail = 20
 
-func ContainerName(ticket, service string) string { return "rig-" + ticket + "-" + service }
-
-func (m *Manager) imageTag(ticket, service string) string {
-	return ContainerName(ticket, service) + ":latest"
-}
-
 // runsInDocker says whether a service gets a service container: it has a Dockerfile.
 func runsInDocker(svc domain.Service) bool { return svc.Build.Dockerfile != "" }
 
@@ -59,7 +53,7 @@ func (m *Manager) validateServices(l loaded, checkouts []api.CheckoutInfo) error
 // itself started for a service (its own, or the proxy that carries it in internal
 // mode); after a restart that container still holds the port it was given.
 func (m *Manager) portUsable(port int) bool {
-	for _, role := range []string{docker.RoleService, docker.RoleProxy} {
+	for _, role := range []string{docker.RoleService, docker.RoleEgress, docker.RoleProxy} {
 		list, err := m.opts.Docker.ListContainers(context.Background(), map[string]string{docker.LabelRole: role})
 		if err != nil {
 			continue
@@ -99,13 +93,13 @@ func (m *Manager) startServices(ctx context.Context, l loaded, checkouts []api.C
 }
 
 func (m *Manager) startService(ctx context.Context, l loaded, svc domain.Service, checkout string, net *api.NetworkInfo, extraEnv map[string]string) api.ServiceContainerInfo {
-	name := ContainerName(l.id, svc.Name)
+	name := m.serviceName(l.id, svc.Name)
 	info := api.ServiceContainerInfo{Service: svc.Name, Name: name}
 
 	fail := func(err error, withLogs bool) api.ServiceContainerInfo {
 		msg := err.Error()
 		if withLogs {
-			if tail := m.logTail(ctx, name); tail != "" {
+			if tail := m.logTail(ctx, l.id, docker.RoleService, svc.Name); tail != "" {
 				msg += "\nlast log lines:\n" + tail
 			}
 		}
@@ -115,8 +109,11 @@ func (m *Manager) startService(ctx context.Context, l loaded, svc domain.Service
 	}
 
 	// A container that is up is left alone; one that stopped is replaced.
-	if existing, err := m.opts.Docker.InspectContainer(ctx, name); err == nil {
+	if existing, ok, err := m.findContainer(ctx, l.id, docker.RoleService, svc.Name); err != nil {
+		return fail(fmt.Errorf("look for the container: %w", err), false)
+	} else if ok {
 		if existing.State == docker.StateRunning {
+			info.Name = existing.Name
 			info.ID, info.Running, info.Note = existing.ID, true, "already running"
 			for _, p := range existing.Ports {
 				info.HostPort = p.Host
@@ -127,7 +124,7 @@ func (m *Manager) startService(ctx context.Context, l loaded, svc domain.Service
 			info.URL = hostURL(info.HostPort)
 			return info
 		}
-		if err := m.opts.Docker.RemoveContainer(ctx, name, true); err != nil {
+		if err := m.opts.Docker.RemoveContainer(ctx, existing.ID, true); err != nil {
 			return fail(fmt.Errorf("replace the stopped container: %w", err), false)
 		}
 	}
@@ -158,7 +155,7 @@ func (m *Manager) startService(ctx context.Context, l loaded, svc domain.Service
 		env[k] = v
 	}
 	spec := docker.ContainerSpec{
-		Name: name, Image: tag, Env: env, Labels: docker.Labels(l.id, svc.Name, docker.RoleService),
+		Name: name, Image: tag, Env: env, Labels: m.labels(l, svc.Name, docker.RoleService),
 		WorkDir: "/work", Mounts: []docker.Mount{{Source: checkout, Target: "/work"}},
 		Network: net.Name, Aliases: []string{svc.Name},
 	}
@@ -288,8 +285,13 @@ func httpProbe(ctx context.Context, url string) bool {
 	return resp.StatusCode < 400
 }
 
-func (m *Manager) logTail(ctx context.Context, name string) string {
-	r, err := m.opts.Docker.Logs(context.WithoutCancel(ctx), name, docker.LogOptions{Tail: logTail})
+// logTail is the last lines of the container the ticket's role and service name.
+func (m *Manager) logTail(ctx context.Context, ticket, role, service string) string {
+	c, ok, err := m.findContainer(context.WithoutCancel(ctx), ticket, role, service)
+	if err != nil || !ok {
+		return ""
+	}
+	r, err := m.opts.Docker.Logs(context.WithoutCancel(ctx), c.ID, docker.LogOptions{Tail: logTail})
 	if err != nil {
 		return ""
 	}
@@ -333,14 +335,20 @@ func (m *Manager) removeServiceContainers(ctx context.Context, id string, t doma
 		if !runsInDocker(svc) {
 			continue
 		}
-		name := ContainerName(id, svc.Name)
-		if err := m.opts.Docker.StopContainer(ctx, name, grace); err != nil && !errors.Is(err, docker.ErrNotFound) {
-			failures = append(failures, dockerError(fmt.Sprintf("service %s: stop its container", svc.Name), err))
+		existing, ok, err := m.findContainer(ctx, id, docker.RoleService, svc.Name)
+		if err != nil {
+			failures = append(failures, dockerError(fmt.Sprintf("service %s: look for its container", svc.Name), err))
 			continue
 		}
-		if err := m.opts.Docker.RemoveContainer(ctx, name, true); err != nil && !errors.Is(err, docker.ErrNotFound) {
-			failures = append(failures, dockerError(fmt.Sprintf("service %s: remove its container", svc.Name), err))
-			continue
+		if ok {
+			if err := m.opts.Docker.StopContainer(ctx, existing.ID, grace); err != nil && !errors.Is(err, docker.ErrNotFound) {
+				failures = append(failures, dockerError(fmt.Sprintf("service %s: stop its container", svc.Name), err))
+				continue
+			}
+			if err := m.opts.Docker.RemoveContainer(ctx, existing.ID, true); err != nil && !errors.Is(err, docker.ErrNotFound) {
+				failures = append(failures, dockerError(fmt.Sprintf("service %s: remove its container", svc.Name), err))
+				continue
+			}
 		}
 		if m.ports != nil && st.Services[svc.Name].HostPort != 0 {
 			if err := m.ports.Release(id, svc.Name); err != nil {

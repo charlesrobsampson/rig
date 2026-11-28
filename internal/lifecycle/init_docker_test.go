@@ -53,10 +53,12 @@ func TestStartOnARealContainerWithoutInitRecreatesItAndKeepsTheCheckout(t *testi
 	})
 	id := "rigt-init-" + strconv.Itoa(os.Getpid())
 	f.create(id, testkit.NewRepo(t))
-	name := lifecycle.AgentContainerName(id, "svc1")
+	name := lifecycle.AgentContainerName("default", id, domain.Ticket{ID: id, Services: []domain.Service{{Name: "svc1"}}}, "svc1")
+	oldName := "rig-" + id + "-svc1-agent" // what rig called it before R149
 	t.Cleanup(func() {
 		f.lc.Stop(ctx, api.TicketStopParams{ID: id, Force: true})
 		dk.RemoveContainer(ctx, name, true)
+		dk.RemoveContainer(ctx, oldName, true)
 	})
 
 	// The first start builds the agent image; offline that fails, which is a missing
@@ -108,7 +110,14 @@ func TestStartOnARealContainerWithoutInitRecreatesItAndKeepsTheCheckout(t *testi
 	if err := dk.RemoveContainer(ctx, name, true); err != nil {
 		t.Fatal(err)
 	}
-	legacy, err := dk.CreateContainer(ctx, docker.ContainerSpec{Name: name, Image: old.Image, Labels: old.Labels,
+	labels := map[string]string{}
+	for k, v := range old.Labels { // as rig labelled it then: role agent, no vessel, title or phase
+		if k != "rig.vessel" && k != "rig.title" && k != "rig.phase" {
+			labels[k] = v
+		}
+	}
+	labels["rig.role"] = "agent"
+	legacy, err := dk.CreateContainer(ctx, docker.ContainerSpec{Name: oldName, Image: old.Image, Labels: labels,
 		Mounts: old.Mounts, Command: []string{"sleep", "infinity"}})
 	if err != nil {
 		t.Fatal(err)
@@ -116,7 +125,7 @@ func TestStartOnARealContainerWithoutInitRecreatesItAndKeepsTheCheckout(t *testi
 	if err := dk.StartContainer(ctx, legacy.ID); err != nil {
 		t.Fatal(err)
 	}
-	if got := inspect(name); !strings.Contains(got, " false ") {
+	if got := inspect(oldName); !strings.Contains(got, " false ") {
 		t.Fatalf("the legacy container: %q, want no init", got)
 	}
 	term.Exit(terminal.PaneID(res.Agents[0].PaneID), 0)

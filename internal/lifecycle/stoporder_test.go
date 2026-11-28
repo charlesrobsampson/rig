@@ -138,10 +138,10 @@ func TestStopTearsDownInOrderAndRemovesTheCheckoutLast(t *testing.T) {
 	// agents (pane, then its container), the service, the dependency, the proxy, the networks
 	want := []string{
 		"close pane (checkout present)",
-		"remove container rig-demo-svc1-agent (checkout present)",
-		"remove container rig-demo-svc1 (checkout present)",
-		"remove container rig-demo-dep-db (checkout present)",
-		"remove container rig-demo-proxy (checkout present)",
+		"remove container rig-default-demo-coder (checkout present)",
+		"remove container rig-default-demo-svc-svc1 (checkout present)",
+		"remove container rig-default-demo-dep-db (checkout present)",
+		"remove container rig-default-demo-egress (checkout present)",
 		"remove network rig-demo-egress (checkout present)",
 		"remove network rig-demo (checkout present)",
 	}
@@ -164,7 +164,7 @@ func TestADirtyCheckoutAbortsBeforeAnythingIsTouched(t *testing.T) {
 	if ev := tl.log(); len(ev) != 0 {
 		t.Errorf("a refused stop touched things: %v", ev)
 	}
-	for _, name := range []string{"rig-demo-svc1", "rig-demo-svc1-agent", "rig-demo-dep-db", "rig-demo-proxy"} {
+	for _, name := range []string{"rig-default-demo-svc-svc1", "rig-default-demo-coder", "rig-default-demo-dep-db", "rig-default-demo-egress"} {
 		if c, err := rd.InspectContainer(ctx, name); err != nil || c.State != docker.StateRunning {
 			t.Errorf("%s = %+v, %v; it must still be running", name, c, err)
 		}
@@ -244,7 +244,7 @@ func TestPortsAreFreedAndStateIsClean(t *testing.T) {
 
 func TestAPartialFailureIsReportedWithWhatRemainsAndRetries(t *testing.T) {
 	f, rd, _, tl, res := stopFixture(t)
-	tl.failOn["rig-demo-svc1"] = errors.New("Error response from daemon: device or resource busy")
+	tl.failOn["rig-default-demo-svc-svc1"] = errors.New("Error response from daemon: device or resource busy")
 
 	_, err := f.stop("demo", false, false)
 	var apiErr *api.Error
@@ -252,13 +252,13 @@ func TestAPartialFailureIsReportedWithWhatRemainsAndRetries(t *testing.T) {
 		t.Fatalf("error = %v", err)
 	}
 	details := strings.Join(apiErr.Details, "\n")
-	for _, want := range []string{"service svc1", "device or resource busy", "networks were left in place", "still there:", "container rig-demo-svc1", "network rig-demo", "the checkouts were kept"} {
+	for _, want := range []string{"service svc1", "device or resource busy", "networks were left in place", "still there:", "container rig-default-demo-svc-svc1", "network rig-demo", "the checkouts were kept"} {
 		if !strings.Contains(details, want) {
 			t.Errorf("details lack %q:\n%s", want, details)
 		}
 	}
 	// what could be removed was removed
-	for _, gone := range []string{"rig-demo-svc1-agent", "rig-demo-dep-db", "rig-demo-proxy"} {
+	for _, gone := range []string{"rig-default-demo-coder", "rig-default-demo-dep-db", "rig-default-demo-egress"} {
 		if _, err := rd.InspectContainer(ctx, gone); err == nil {
 			t.Errorf("%s was not removed although it was independent of the failure", gone)
 		}
@@ -275,7 +275,7 @@ func TestAPartialFailureIsReportedWithWhatRemainsAndRetries(t *testing.T) {
 	}
 
 	// fix the problem and stop again: it finishes
-	delete(tl.failOn, "rig-demo-svc1")
+	delete(tl.failOn, "rig-default-demo-svc-svc1")
 	f.mustStop("demo", false, false)
 	if list, _ := rd.ListContainers(ctx, nil); len(list) != 0 {
 		t.Errorf("containers left: %v", list)
@@ -324,7 +324,7 @@ func TestStopSweepsLeftoversLabelledForTheTicket(t *testing.T) {
 func TestStopListsEverythingItRemoved(t *testing.T) {
 	f, _, _, _, _ := stopFixture(t)
 	res := f.mustStop("demo", false, false)
-	want := "container rig-demo-dep-db,container rig-demo-proxy,container rig-demo-svc1,container rig-demo-svc1-agent,network rig-demo,network rig-demo-egress"
+	want := "container rig-default-demo-coder,container rig-default-demo-dep-db,container rig-default-demo-egress,container rig-default-demo-svc-svc1,network rig-demo,network rig-demo-egress"
 	if got := strings.Join(res.Resources, ","); got != want {
 		t.Errorf("resources = %s\nwant %s", got, want)
 	}

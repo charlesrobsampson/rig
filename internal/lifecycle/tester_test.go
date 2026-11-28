@@ -179,7 +179,7 @@ func TestTheTesterGetsItsOwnCopyOfThePinnedCommitInATmuxImage(t *testing.T) {
 	if dir == filepath.Join(r.path, "review") {
 		t.Fatal("the tester shares the reviewer's copy")
 	}
-	c, err := r.dk.InspectContainer(ctx, "rig-demo-tester-agent")
+	c, err := r.dk.InspectContainer(ctx, "rig-default-demo-tester")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -196,7 +196,7 @@ func TestTheTesterGetsItsOwnCopyOfThePinnedCommitInATmuxImage(t *testing.T) {
 			t.Errorf("a separate tmux image was built: %s", b.Tag)
 		}
 	}
-	ti, ri := r.dk.ContainerSpec("rig-demo-tester-agent").Image, r.dk.ContainerSpec("rig-demo-review-agent").Image
+	ti, ri := r.dk.ContainerSpec("rig-default-demo-tester").Image, r.dk.ContainerSpec("rig-default-demo-reviewer").Image
 	if !strings.HasPrefix(ti, "rig-agent:") || ti != ri {
 		t.Errorf("the tester and the reviewer should share the agent image (which has tmux): %q vs %q", ti, ri)
 	}
@@ -346,7 +346,7 @@ func TestTestResultIsOnTheTimelineAndStoppingRemovesTheTester(t *testing.T) {
 	if _, err := r.lc.Stop(ctx, api.TicketStopParams{ID: "demo"}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := r.dk.InspectContainer(ctx, "rig-demo-tester-agent"); err == nil {
+	if _, err := r.dk.InspectContainer(ctx, "rig-default-demo-tester"); err == nil {
 		t.Error("the tester's container is still there")
 	}
 	if _, err := os.Stat(filepath.Join(r.path, "tester")); !os.IsNotExist(err) {

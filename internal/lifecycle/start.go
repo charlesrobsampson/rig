@@ -34,6 +34,9 @@ import (
 )
 
 type Options struct {
+	// Vessel is the name of this daemon's vessel, put in container names and labels
+	// (empty means "default").
+	Vessel string
 	Dir    string // the tickets directory
 	States *state.Manager
 	Global config.Global

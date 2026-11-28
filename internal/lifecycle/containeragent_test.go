@@ -57,10 +57,10 @@ func TestTheAgentContainerHoldsOnlyWhatTheAgentNeeds(t *testing.T) {
 	path := f.create("demo", repo)
 	res := f.mustStart("demo", domain.SandboxContainer)
 	a := res.Agents[0]
-	if !a.Launched || a.Container != "rig-demo-svc1-agent" || a.Error != "" {
+	if !a.Launched || a.Container != "rig-default-demo-coder" || a.Error != "" {
 		t.Fatalf("agent = %+v", a)
 	}
-	c, err := dk.InspectContainer(ctx, "rig-demo-svc1-agent")
+	c, err := dk.InspectContainer(ctx, "rig-default-demo-coder")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -88,13 +88,13 @@ func TestTheAgentContainerHoldsOnlyWhatTheAgentNeeds(t *testing.T) {
 			}
 		}
 	}
-	if c.Labels["rig.role"] != "agent" || c.Labels["rig.service"] != "svc1" || c.Labels["rig.ticket"] != "demo" {
+	if c.Labels["rig.role"] != "coder" || c.Labels["rig.service"] != "svc1" || c.Labels["rig.ticket"] != "demo" {
 		t.Errorf("labels = %v", c.Labels)
 	}
 	if _, onNet := c.Networks["rig-demo"]; !onNet || len(c.Networks) != 1 {
 		t.Errorf("networks = %v, want only the ticket's", c.Networks)
 	}
-	spec := dk.ContainerSpec("rig-demo-svc1-agent")
+	spec := dk.ContainerSpec("rig-default-demo-coder")
 	if spec.User != itoaID(os.Getuid())+":"+itoaID(os.Getgid()) || spec.WorkDir != "/work" || !spec.TTY || !spec.Stdin {
 		t.Errorf("spec = %+v", spec)
 	}
@@ -138,7 +138,7 @@ func TestThePaneExecsIntoTheContainerAndSecretsStayOffTheCommandLine(t *testing.
 		t.Errorf("command starts %q", head)
 	}
 	cmd := strings.Join(sp.Command, " ")
-	if !strings.Contains(cmd, "--env ANTHROPIC_API_KEY") || !strings.Contains(cmd, "--env RIG_SERVICE") || !strings.Contains(cmd, "rig-demo-svc1-agent claude --settings") || !strings.Contains(cmd, "--add-dir /rig/ticket") {
+	if !strings.Contains(cmd, "--env ANTHROPIC_API_KEY") || !strings.Contains(cmd, "--env RIG_SERVICE") || !strings.Contains(cmd, "ctr-1 claude --settings") || !strings.Contains(cmd, "--add-dir /rig/ticket") {
 		t.Errorf("command = %.300s", cmd)
 	}
 	if strings.Contains(cmd, "sk-sentinel") {
@@ -173,7 +173,7 @@ func TestTheContainerCarriesNoCredentialsFromTheHost(t *testing.T) {
 	f.create("demo", repo)
 	f.mustStart("demo", domain.SandboxContainer)
 
-	c, _ := dk.InspectContainer(ctx, "rig-demo-svc1-agent")
+	c, _ := dk.InspectContainer(ctx, "rig-default-demo-coder")
 	for k, v := range c.Env {
 		if strings.Contains(v, "host-") {
 			t.Errorf("container env %s=%s comes from the host", k, v)
@@ -210,7 +210,7 @@ func TestAHostLoginProfileCannotWorkInAContainer(t *testing.T) {
 	if exists(filepath.Join(f.dir, "demo", "svc1")) {
 		t.Error("a checkout was created")
 	}
-	if _, err := dk.InspectContainer(ctx, "rig-demo-svc1-agent"); err == nil {
+	if _, err := dk.InspectContainer(ctx, "rig-default-demo-coder"); err == nil {
 		t.Error("an agent container was created")
 	}
 	if len(term.Spawned()) != 0 {
@@ -278,11 +278,11 @@ func TestAContainerAgentSurvivesRepeatedStartsAndRelaunches(t *testing.T) {
 	if again.Launched || again.Note != "already running" || len(term.Spawned()) != 1 {
 		t.Errorf("second start: %+v", again)
 	}
-	c1, _ := dk.InspectContainer(ctx, "rig-demo-svc1-agent")
+	c1, _ := dk.InspectContainer(ctx, "rig-default-demo-coder")
 
 	term.Exit(terminal.PaneID(first.PaneID), 0) // the agent quit; its container idles on
 	third := f.mustStart("demo", domain.SandboxContainer).Agents[0]
-	c2, _ := dk.InspectContainer(ctx, "rig-demo-svc1-agent")
+	c2, _ := dk.InspectContainer(ctx, "rig-default-demo-coder")
 	if !third.Launched || c2.ID != c1.ID {
 		t.Errorf("relaunch: %+v, container %s -> %s; the running container should be reused", third, c1.ID, c2.ID)
 	}
@@ -292,7 +292,7 @@ func TestTheAgentContainerHasAnInitAndTheConfiguredProcessLimit(t *testing.T) {
 	f, dk, _ := agentsFixture(t, func(o *lifecycle.Options) { o.Global.Docker.AgentPidsLimit = 1234 })
 	f.create("demo", testkit.NewRepo(t))
 	f.mustStart("demo", domain.SandboxContainer)
-	c, err := dk.InspectContainer(ctx, "rig-demo-svc1-agent")
+	c, err := dk.InspectContainer(ctx, "rig-default-demo-coder")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -321,7 +321,7 @@ func TestStartRecreatesARunningContainerWithoutInitOrWithAnotherLimitAndKeepsThe
 				t.Fatal(err)
 			}
 			// Make the container look like one from before rig reaped processes.
-			old, _ := dk.InspectContainer(ctx, "rig-demo-svc1-agent")
+			old, _ := dk.InspectContainer(ctx, "rig-default-demo-coder")
 			if err := dk.RemoveContainer(ctx, old.Name, true); err != nil {
 				t.Fatal(err)
 			}
@@ -336,7 +336,7 @@ func TestStartRecreatesARunningContainerWithoutInitOrWithAnotherLimitAndKeepsThe
 			term.Exit(terminal.PaneID(res.Agents[0].PaneID), 0)
 
 			again := f.mustStart("demo", domain.SandboxContainer).Agents[0]
-			c, err := dk.InspectContainer(ctx, "rig-demo-svc1-agent")
+			c, err := dk.InspectContainer(ctx, "rig-default-demo-coder")
 			if err != nil {
 				t.Fatal(err)
 			}

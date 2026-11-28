@@ -223,6 +223,7 @@ func (a *app) runDaemon(cmd *cobra.Command, _ []string) error {
 		dk = dockercli.New(dockercli.Options{})
 	}
 	dk = docker.Scoped(dk, g.Paths.Home)
+	daemon.RegisterPsHandler(srv, reg, dk, a.ownVessel(), clk.Now)
 	rigBinary, _ := os.Executable()
 	agentEnv := map[string]string{"RIG_HOME": g.Paths.Home}
 	if a.configPath != "" {
@@ -257,7 +258,7 @@ func (a *app) runDaemon(cmd *cobra.Command, _ []string) error {
 	phaseNotifier = phasenotify.New(phasenotify.Options{Sender: injector, Clock: clk, Logger: logger})
 	defer phaseNotifier.Close()
 	lc = lifecycle.New(lifecycle.Options{
-		Dir: g.TicketsDir(), States: states, Global: g, Bus: bus, Clock: clk, Timeline: tl,
+		Dir: g.TicketsDir(), States: states, Global: g, Bus: bus, Clock: clk, Timeline: tl, Vessel: a.ownVessel(),
 		Backend: backend, BackendName: g.Defaults.TerminalBackend, RigBinary: rigBinary, AgentEnv: agentEnv, Docker: dk, Secrets: secretValues(g, a.deps.keychain), GH: a.deps.gh,
 		OnContractResolved: notifier.Resolved,
 		OnPhaseChanged:     phaseNotifier.PhaseChanged,

@@ -15,8 +15,6 @@ import (
 	"github.com/charlesrobsampson/rig/internal/egress"
 )
 
-func ProxyName(ticket string) string { return "rig-" + ticket + "-proxy" }
-
 const proxyPort = 3128
 
 // egressAllowlist is every host the ticket's containers may reach through the proxy:
@@ -60,7 +58,7 @@ func (m *Manager) startProxy(ctx context.Context, l loaded, net *api.NetworkInfo
 	if err := (egress.Policy{Hosts: m.egressAllowlist(l.ticket), Ports: m.egressPorts()}).Validate(); err != nil {
 		return nil, invalid("ticket %q: egress allowlist: %v", l.id, err)
 	}
-	name := ProxyName(l.id)
+	name := m.proxyName(l.id)
 	ports := make([]string, 0, len(m.egressPorts()))
 	for _, p := range m.egressPorts() {
 		ports = append(ports, strconv.Itoa(p))
@@ -85,12 +83,15 @@ func (m *Manager) startProxy(ctx context.Context, l loaded, net *api.NetworkInfo
 	}
 
 	reuse := false
-	if existing, err := m.opts.Docker.InspectContainer(ctx, name); err == nil {
+	if existing, ok, err := m.findContainer(ctx, l.id, docker.RoleEgress, ""); err != nil {
+		return nil, dockerError(fmt.Sprintf("ticket %q: look for the egress proxy", l.id), err)
+	} else if ok {
 		// A running proxy with the same allowlist is kept; one whose allowlist changed
 		// (ticket.yaml was edited) is replaced so the new rules apply.
 		if existing.State == docker.StateRunning && existing.Env["ALLOW_HOSTS"] == env["ALLOW_HOSTS"] && existing.Env["ALLOW_PORTS"] == env["ALLOW_PORTS"] && existing.Env["FORWARD"] == env["FORWARD"] {
 			reuse = true
-		} else if err := m.opts.Docker.RemoveContainer(ctx, name, true); err != nil {
+			name = existing.Name // an older one keeps the name it was made with
+		} else if err := m.opts.Docker.RemoveContainer(ctx, existing.ID, true); err != nil {
 			return nil, dockerError(fmt.Sprintf("ticket %q: replace the egress proxy", l.id), err)
 		}
 	}
@@ -102,7 +103,7 @@ func (m *Manager) startProxy(ctx context.Context, l loaded, net *api.NetworkInfo
 		// Created on the egress network (a normal bridge: its way out), then joined to
 		// the internal network, where the ticket's containers reach it.
 		created, err := m.opts.Docker.CreateContainer(ctx, docker.ContainerSpec{
-			Name: name, Image: tag, Env: env, Labels: docker.Labels(l.id, "", docker.RoleProxy), Network: net.Egress, Ports: published,
+			Name: name, Image: tag, Env: env, Labels: m.labels(l, "", docker.RoleEgress), Network: net.Egress, Ports: published,
 		})
 		if err != nil {
 			return nil, dockerError(fmt.Sprintf("ticket %q: create the egress proxy", l.id), err)
@@ -119,7 +120,7 @@ func (m *Manager) startProxy(ctx context.Context, l loaded, net *api.NetworkInfo
 		}
 		if err := m.waitDependencyUp(ctx, created.ID); err != nil {
 			msg := fmt.Sprintf("ticket %q: the egress proxy: %v", l.id, err)
-			if tail := m.logTail(ctx, name); tail != "" {
+			if tail := m.logTail(ctx, l.id, docker.RoleEgress, ""); tail != "" {
 				msg += "\nlast log lines:\n" + tail
 			}
 			m.opts.Docker.RemoveContainer(context.WithoutCancel(ctx), created.ID, true)
@@ -135,10 +136,10 @@ func (m *Manager) egressEnv(t domain.Ticket, proxy string) map[string]string {
 	url := "http://" + proxy + ":" + strconv.Itoa(proxyPort)
 	noProxy := []string{"localhost", "127.0.0.1", proxy}
 	for _, svc := range t.Services {
-		noProxy = append(noProxy, svc.Name, ContainerName(t.ID, svc.Name), AgentContainerName(t.ID, svc.Name))
+		noProxy = append(noProxy, svc.Name, m.serviceName(t.ID, svc.Name), m.agentName(t, svc.Name))
 	}
 	for _, dep := range t.Dependencies {
-		noProxy = append(noProxy, dep.Name, DependencyName(t.ID, dep.Name))
+		noProxy = append(noProxy, dep.Name, m.dependencyName(t.ID, dep.Name))
 	}
 	list := strings.Join(noProxy, ",")
 	return map[string]string{
@@ -156,11 +157,17 @@ func (m *Manager) removeProxy(ctx context.Context, id string) error {
 	if grace == 0 {
 		grace = 5 * time.Second
 	}
-	name := ProxyName(id)
-	if err := m.opts.Docker.StopContainer(ctx, name, grace); err != nil && !errors.Is(err, docker.ErrNotFound) {
+	c, ok, err := m.findContainer(ctx, id, docker.RoleEgress, "")
+	if err != nil {
+		return dockerError(fmt.Sprintf("ticket %q: look for the egress proxy", id), err)
+	}
+	if !ok {
+		return nil
+	}
+	if err := m.opts.Docker.StopContainer(ctx, c.ID, grace); err != nil && !errors.Is(err, docker.ErrNotFound) {
 		return dockerError(fmt.Sprintf("ticket %q: stop the egress proxy", id), err)
 	}
-	if err := m.opts.Docker.RemoveContainer(ctx, name, true); err != nil && !errors.Is(err, docker.ErrNotFound) {
+	if err := m.opts.Docker.RemoveContainer(ctx, c.ID, true); err != nil && !errors.Is(err, docker.ErrNotFound) {
 		return dockerError(fmt.Sprintf("ticket %q: remove the egress proxy", id), err)
 	}
 	return nil

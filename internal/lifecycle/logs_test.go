@@ -48,8 +48,8 @@ func lines(ls []api.LogLine) []string {
 
 func TestLogsCarryTheServicePrefixAndCoverServicesAndDependencies(t *testing.T) {
 	f, dk := logsFixture(t, nil)
-	dk.Print("rig-demo-svc1", "listening on 8080\nGET /healthz 200")
-	dk.Print("rig-demo-dep-db", "database system is ready")
+	dk.Print("rig-default-demo-svc-svc1", "listening on 8080\nGET /healthz 200")
+	dk.Print("rig-default-demo-dep-db", "database system is ready")
 
 	got, err := collect(t, f, api.LogsParams{Ticket: "demo"})
 	if err != nil {
@@ -64,8 +64,8 @@ func TestLogsCarryTheServicePrefixAndCoverServicesAndDependencies(t *testing.T) 
 func TestTailLimitsEachContainer(t *testing.T) {
 	f, dk := logsFixture(t, nil)
 	for i := 1; i <= 5; i++ {
-		dk.Print("rig-demo-svc1", "web line "+fmtInt(i))
-		dk.Print("rig-demo-dep-db", "db line "+fmtInt(i))
+		dk.Print("rig-default-demo-svc-svc1", "web line "+fmtInt(i))
+		dk.Print("rig-default-demo-dep-db", "db line "+fmtInt(i))
 	}
 	got, _ := collect(t, f, api.LogsParams{Ticket: "demo", Tail: 2})
 	want := "svc1|web line 4,svc1|web line 5,db|db line 4,db|db line 5"
@@ -76,8 +76,8 @@ func TestTailLimitsEachContainer(t *testing.T) {
 
 func TestOneContainerCanBeNamed(t *testing.T) {
 	f, dk := logsFixture(t, nil)
-	dk.Print("rig-demo-svc1", "from the service")
-	dk.Print("rig-demo-dep-db", "from the database")
+	dk.Print("rig-default-demo-svc-svc1", "from the service")
+	dk.Print("rig-default-demo-dep-db", "from the database")
 	for name, want := range map[string]string{"svc1": "svc1|from the service", "db": "db|from the database"} {
 		got, err := collect(t, f, api.LogsParams{Ticket: "demo", Service: name})
 		if err != nil || strings.Join(lines(got), ",") != want {
@@ -88,8 +88,8 @@ func TestOneContainerCanBeNamed(t *testing.T) {
 
 func TestLogsOutliveTheContainersProcess(t *testing.T) {
 	f, dk := logsFixture(t, nil)
-	dk.Print("rig-demo-svc1", "last words before the crash")
-	dk.Exit("rig-demo-svc1", 1)
+	dk.Print("rig-default-demo-svc-svc1", "last words before the crash")
+	dk.Exit("rig-default-demo-svc-svc1", 1)
 	got, err := collect(t, f, api.LogsParams{Ticket: "demo", Service: "svc1"})
 	if err != nil || len(got) != 1 || got[0].Line != "last words before the crash" {
 		t.Errorf("logs after exit = %v, %v", lines(got), err)
@@ -100,7 +100,7 @@ func TestTheProxyIsAServiceForLogs(t *testing.T) {
 	f, dk, _ := internalFixture(t, nil)
 	f.create("demo", testkit.NewRepo(t))
 	f.mustStart("demo", domain.SandboxContainer)
-	dk.Print("rig-demo-proxy", `{"action":"deny","host":"example.com:443"}`)
+	dk.Print("rig-default-demo-egress", `{"action":"deny","host":"example.com:443"}`)
 	got, err := collect(t, f, api.LogsParams{Ticket: "demo", Service: "proxy"})
 	if err != nil || len(got) != 1 || got[0].Service != "proxy" || !strings.Contains(got[0].Line, "example.com") {
 		t.Errorf("proxy logs = %v, %v", lines(got), err)
@@ -151,7 +151,7 @@ func TestLogErrors(t *testing.T) {
 
 func TestFollowStreamsNewLinesFromEveryContainerUntilCancelled(t *testing.T) {
 	f, dk := logsFixture(t, nil)
-	dk.Print("rig-demo-svc1", "before")
+	dk.Print("rig-default-demo-svc-svc1", "before")
 
 	fctx, cancel := context.WithCancel(ctx)
 	var mu sync.Mutex
@@ -181,9 +181,9 @@ func TestFollowStreamsNewLinesFromEveryContainerUntilCancelled(t *testing.T) {
 		testkit.Eventually(t, fmt.Sprintf("%q in the output", want), func() bool { return seen(want) })
 	}
 	wait("svc1|before")
-	dk.Print("rig-demo-dep-db", "db is up")
+	dk.Print("rig-default-demo-dep-db", "db is up")
 	wait("db|db is up")
-	dk.Print("rig-demo-svc1", "request handled")
+	dk.Print("rig-default-demo-svc-svc1", "request handled")
 	wait("svc1|request handled")
 
 	cancel()
@@ -206,9 +206,9 @@ func TestFollowEndsWhenEveryContainerHasStopped(t *testing.T) {
 		done <- f.lc.StreamLogs(ctx, api.LogsParams{Ticket: "demo", Follow: true}, func(any) error { mu.Lock(); n++; mu.Unlock(); return nil })
 	}()
 	time.Sleep(50 * time.Millisecond)
-	dk.Print("rig-demo-svc1", "bye")
-	dk.Exit("rig-demo-svc1", 0)
-	dk.Exit("rig-demo-dep-db", 0)
+	dk.Print("rig-default-demo-svc-svc1", "bye")
+	dk.Exit("rig-default-demo-svc-svc1", 0)
+	dk.Exit("rig-default-demo-dep-db", 0)
 	select {
 	case err := <-done:
 		if err != nil {

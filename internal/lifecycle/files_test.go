@@ -91,7 +91,7 @@ func TestBadPlacedFilesAreRefusedBeforeAnythingStarts(t *testing.T) {
 			if _, err := os.Stat(filepath.Join(path, "svc1")); !os.IsNotExist(err) {
 				t.Error("a checkout was made")
 			}
-			if _, err := dk.InspectContainer(ctx, "rig-demo-svc1-agent"); err == nil || len(term.Spawned()) > 0 {
+			if _, err := dk.InspectContainer(ctx, "rig-default-demo-coder"); err == nil || len(term.Spawned()) > 0 {
 				t.Error("an agent was started")
 			}
 		})
