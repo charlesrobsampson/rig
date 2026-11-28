@@ -108,7 +108,7 @@ func TestCheckUniqueNames(t *testing.T) {
 
 func TestIsTicketDirRejectsArchivesAndHiddenEntries(t *testing.T) {
 	for name, want := range map[string]bool{"demo": true, "r147": true, "demo.discarded-20261106T120000Z": false, ".hidden": false, "": false} {
-		if got := IsTicketDir(name); got != want {
+		if got := domain.IsTicketDir(name); got != want {
 			t.Errorf("IsTicketDir(%q) = %v, want %v", name, got, want)
 		}
 	}
