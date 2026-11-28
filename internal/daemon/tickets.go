@@ -108,6 +108,16 @@ func RegisterLifecycleHandlers(s *Server, m *lifecycle.Manager) {
 		return m.Start(ctx, p)
 	})
 	registerStop(s, m)
+	s.Handle(api.MethodTicketCloseout, func(ctx context.Context, params json.RawMessage) (any, error) {
+		var p api.CloseoutParams
+		if err := json.Unmarshal(params, &p); err != nil {
+			return nil, &api.Error{Code: api.CodeInvalid, Message: "ticket.closeout needs params like {\"id\": \"ticket-1\"} or {\"all_done\": true}"}
+		}
+		return m.Closeout(ctx, p)
+	})
+	s.Handle(api.MethodDaemonGC, func(ctx context.Context, _ json.RawMessage) (any, error) {
+		return m.GC(ctx), nil
+	})
 	s.Handle(api.MethodDaemonBusy, func(context.Context, json.RawMessage) (any, error) {
 		return api.DaemonBusyResult{Tickets: m.InFlight()}, nil
 	})

@@ -169,3 +169,23 @@ func (s scoped) Exec(ctx context.Context, nameOrID string, spec ExecSpec) (ExecR
 	}
 	return s.Docker.Exec(ctx, nameOrID, spec)
 }
+
+// ListImages returns only the home's images: one without the home label (a base image,
+// another home's, or one from before homes were labelled) is never returned, so a scan
+// never finds anything that is not this home's own.
+func (s scoped) ListImages(ctx context.Context, labels map[string]string) ([]ImageInfo, error) {
+	return s.Docker.ListImages(ctx, s.withHome(labels))
+}
+
+func (s scoped) RemoveImage(ctx context.Context, ref string) error {
+	own, err := s.Docker.ListImages(ctx, s.withHome(nil))
+	if err != nil {
+		return err
+	}
+	for _, img := range own {
+		if img.Ref == ref {
+			return s.Docker.RemoveImage(ctx, ref)
+		}
+	}
+	return fmt.Errorf("%w: image %s is not one this rig home built", ErrOtherHome, ref)
+}

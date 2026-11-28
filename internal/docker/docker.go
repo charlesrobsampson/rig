@@ -134,6 +134,16 @@ type Docker interface {
 	// ImageID returns the content id of a local image (its digest), so a cache can tell
 	// when a mutable tag such as golang:1.24 has moved. ErrNotFound if it is not local.
 	ImageID(ctx context.Context, ref string) (string, error)
+	// ListImages returns one entry per tagged local image carrying every given label
+	// (as ListContainers does); an untagged image is left out.
+	ListImages(ctx context.Context, labels map[string]string) ([]ImageInfo, error)
+	// RemoveImage removes a tag, and the image with it when it was the last. ErrInUse
+	// if a container uses it, ErrNotFound if it is not local.
+	RemoveImage(ctx context.Context, ref string) error
+	// PruneBuildCache removes build cache until at most keepBytes remain.
+	PruneBuildCache(ctx context.Context, keepBytes int64) error
+	// DiskUsage is what Docker holds: all images and the build cache.
+	DiskUsage(ctx context.Context) (DiskUsage, error)
 
 	// CreateContainer makes a stopped container; StartContainer runs it. Containers
 	// are referred to by name or id.
@@ -175,6 +185,21 @@ type NetworkInfo struct {
 	Labels   map[string]string
 	// Containers lists the ids of the containers attached to it.
 	Containers []string
+}
+
+// ImageInfo is one tag of a local image.
+type ImageInfo struct {
+	ID      string
+	Ref     string // repository:tag
+	Size    int64
+	Created time.Time
+	Labels  map[string]string
+}
+
+// DiskUsage is in bytes.
+type DiskUsage struct {
+	ImageBytes      int64
+	BuildCacheBytes int64
 }
 
 type BuildSpec struct {

@@ -631,3 +631,120 @@ func (c *Client) stream(ctx context.Context, args []string) (io.ReadCloser, erro
 	pw.Close() // the child holds the write end; the reader sees EOF when it exits
 	return &processReader{ReadCloser: pr, cmd: cmd}, nil
 }
+
+// Images and disk use
+
+type imageJSON struct {
+	ID       string   `json:"Id"`
+	RepoTags []string `json:"RepoTags"`
+	Size     int64    `json:"Size"`
+	Created  string   `json:"Created"`
+	Config   struct {
+		Labels map[string]string `json:"Labels"`
+	} `json:"Config"`
+}
+
+func (c *Client) ListImages(ctx context.Context, labels map[string]string) ([]docker.ImageInfo, error) {
+	res, err := c.run(ctx, append([]string{"image", "ls", "--all", "--no-trunc", "--format", "{{.ID}}"}, filterArgs(labels)...)...)
+	if err != nil {
+		return nil, err
+	}
+	ids := map[string]bool{}
+	for _, id := range strings.Fields(res.Stdout) {
+		ids[id] = true
+	}
+	if len(ids) == 0 {
+		return nil, nil
+	}
+	args := []string{"image", "inspect"}
+	for id := range ids {
+		args = append(args, id)
+	}
+	sort.Strings(args[2:])
+	res, err = c.run(ctx, args...)
+	if err != nil {
+		return nil, err
+	}
+	return parseImages(res.Stdout)
+}
+
+func parseImages(out string) ([]docker.ImageInfo, error) {
+	var raw []imageJSON
+	if err := json.Unmarshal([]byte(out), &raw); err != nil {
+		return nil, fmt.Errorf("parse docker image inspect: %w", err)
+	}
+	var infos []docker.ImageInfo
+	for _, r := range raw {
+		created, _ := time.Parse(time.RFC3339Nano, r.Created)
+		for _, tag := range r.RepoTags {
+			if strings.HasPrefix(tag, "<none>") {
+				continue
+			}
+			labels := r.Config.Labels
+			if labels == nil {
+				labels = map[string]string{}
+			}
+			infos = append(infos, docker.ImageInfo{ID: r.ID, Ref: tag, Size: r.Size, Created: created, Labels: labels})
+		}
+	}
+	sort.Slice(infos, func(i, j int) bool { return infos[i].Ref < infos[j].Ref })
+	return infos, nil
+}
+
+func (c *Client) RemoveImage(ctx context.Context, ref string) error {
+	_, err := c.run(ctx, "image", "rm", ref)
+	return err
+}
+
+func (c *Client) PruneBuildCache(ctx context.Context, keepBytes int64) error {
+	_, err := c.run(ctx, "builder", "prune", "--all", "--force", "--keep-storage", strconv.FormatInt(keepBytes, 10))
+	return err
+}
+
+func (c *Client) DiskUsage(ctx context.Context) (docker.DiskUsage, error) {
+	res, err := c.run(ctx, "system", "df", "--format", "{{.Type}}\t{{.Size}}")
+	if err != nil {
+		return docker.DiskUsage{}, err
+	}
+	return parseDiskUsage(res.Stdout)
+}
+
+func parseDiskUsage(out string) (docker.DiskUsage, error) {
+	var u docker.DiskUsage
+	for _, line := range strings.Split(strings.TrimSpace(out), "\n") {
+		kind, size, ok := strings.Cut(line, "\t")
+		if !ok {
+			continue
+		}
+		n, err := parseSize(size)
+		if err != nil {
+			return u, err
+		}
+		switch kind {
+		case "Images":
+			u.ImageBytes = n
+		case "Build Cache":
+			u.BuildCacheBytes = n
+		}
+	}
+	return u, nil
+}
+
+// parseSize reads Docker's human sizes ("1.5kB", "34.2GB", "0B"), which are decimal.
+func parseSize(s string) (int64, error) {
+	s = strings.TrimSpace(s)
+	units := []struct {
+		suffix string
+		mult   float64
+	}{{"TB", 1e12}, {"GB", 1e9}, {"MB", 1e6}, {"kB", 1e3}, {"KB", 1e3}, {"B", 1}}
+	for _, u := range units {
+		if num, ok := strings.CutSuffix(s, u.suffix); ok {
+			f, err := strconv.ParseFloat(strings.TrimSpace(num), 64)
+			if err != nil {
+				break
+			}
+			return int64(f * u.mult), nil
+		}
+	}
+	return 0, fmt.Errorf("parse docker size %q", s)
+}

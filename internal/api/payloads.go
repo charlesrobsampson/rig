@@ -230,6 +230,10 @@ type TicketStopParams struct {
 	// Discard throws the work away instead of importing it: the checkouts are removed
 	// whatever they hold, and the ticket's branch is deleted from the main repository.
 	Discard bool `json:"discard,omitempty"`
+	// Abandon ends the ticket without finishing it: after the stop it is recorded as
+	// abandoned and closed out (CloseoutParams). Work still held blocks it, as in any
+	// stop, unless Force.
+	Abandon bool `json:"abandon,omitempty"`
 }
 
 type TicketStopResult struct {
@@ -238,6 +242,8 @@ type TicketStopResult struct {
 	// Resources lists the Docker containers and networks this stop removed
 	// ("container rig-demo-svc1", "network rig-demo").
 	Resources []string `json:"resources,omitempty"`
+	// Closeout is what the closing out of a finished or abandoned ticket removed.
+	Closeout *CloseoutTicket `json:"closeout,omitempty"`
 	// Archive is where a discarding stop put the ticket's directory
 	// (<id>.discarded-<time>), absent for any other stop.
 	Archive string `json:"archive,omitempty"`
@@ -973,4 +979,69 @@ type PsRow struct {
 	MemBytes  *int64   `json:"mem_bytes,omitempty"`
 	CostUSD   *float64 `json:"cost_usd,omitempty"`
 	UpSeconds *int64   `json:"up_seconds,omitempty"`
+}
+
+// CloseoutParams selects what to close out: one ticket by ID, or every finished ticket
+// with AllDone (and retention is applied to the ones already closed). DryRun changes
+// nothing and reports what would go.
+type CloseoutParams struct {
+	ID      string `json:"id,omitempty"`
+	AllDone bool   `json:"all_done,omitempty"`
+	DryRun  bool   `json:"dry_run,omitempty"`
+}
+
+type CloseoutResult struct {
+	DryRun  bool             `json:"dry_run,omitempty"`
+	Tickets []CloseoutTicket `json:"tickets"`
+	// Images are the rig images removed (or, in a dry run, that would be).
+	Images []CloseoutImage `json:"images,omitempty"`
+	// BuildCache is the Docker build cache before and after it was cut down.
+	BuildCache *CloseoutCache `json:"build_cache,omitempty"`
+	// BytesFreed is everything the call removed: ticket directories, images, cache.
+	BytesFreed int64 `json:"bytes_freed"`
+	// Errors name what could not be done (Docker unreachable); the tickets are unaffected.
+	Errors []string `json:"errors,omitempty"`
+}
+
+// CloseoutTicket: Status is closed, retention (a closed ticket's transcripts were
+// compressed or deleted), unchanged, or failed (Error says why).
+type CloseoutTicket struct {
+	ID          string   `json:"id"`
+	Status      string   `json:"status"`
+	Error       string   `json:"error,omitempty"`
+	BytesBefore int64    `json:"bytes_before"`
+	BytesAfter  int64    `json:"bytes_after"`
+	Removed     []string `json:"removed,omitempty"`
+	Compressed  int      `json:"compressed,omitempty"`
+	Deleted     int      `json:"deleted,omitempty"`
+}
+
+type CloseoutImage struct {
+	Ref   string `json:"ref"`
+	Bytes int64  `json:"bytes"`
+}
+
+type CloseoutCache struct {
+	Before int64 `json:"before"`
+	After  int64 `json:"after"`
+}
+
+// GCResult is the disk rig and Docker use for one vessel.
+type GCResult struct {
+	Vessel  string `json:"vessel,omitempty"`
+	Tickets struct {
+		Open        int   `json:"open"`
+		Closed      int   `json:"closed"`
+		OpenBytes   int64 `json:"open_bytes"`
+		ClosedBytes int64 `json:"closed_bytes"`
+	} `json:"tickets"`
+	// Images are the vessel's own images (not Docker's total, which other tools share).
+	Images struct {
+		Count int   `json:"count"`
+		Bytes int64 `json:"bytes"`
+	} `json:"images"`
+	DockerImageBytes int64 `json:"docker_image_bytes"`
+	BuildCacheBytes  int64 `json:"build_cache_bytes"`
+	// Warnings say what could not be measured (Docker unreachable).
+	Warnings []string `json:"warnings,omitempty"`
 }

@@ -54,6 +54,36 @@ func (m *Manager) Stop(ctx context.Context, p api.TicketStopParams) (result api.
 		}
 		result.Archive = to
 	}()
+	if p.Abandon && (p.Discard || p.KeepCheckouts) {
+		return api.TicketStopResult{}, invalid("abandon removes the checkouts and closes the ticket; it cannot be used with discard or keep checkouts")
+	}
+	result, err = m.stopLocked(ctx, l, p)
+	var apiErr *api.Error
+	if p.Abandon && errors.As(err, &apiErr) && apiErr.Code == api.CodeConflict && strings.Contains(apiErr.Message, "nothing to stop") {
+		result, err = api.TicketStopResult{}, nil // never started: there is nothing to tear down
+	}
+	if err != nil || p.Discard || p.KeepCheckouts {
+		return result, err
+	}
+	// An abandon never changes when a finished ticket finished: the retention periods
+	// run from that day.
+	if at, _ := finishedAt(l.state); p.Abandon && at.IsZero() {
+		at := m.opts.Clock.Now()
+		if err := m.opts.States.Update(l.statePath, func(s *state.State) error { s.AbandonedAt = &at; return nil }); err != nil {
+			return api.TicketStopResult{}, &api.Error{Code: api.CodeInternal, Message: fmt.Sprintf("record the abandonment: %v", err)}
+		}
+		l.state.AbandonedAt = &at
+	}
+	if l.state.Phase == domain.PhaseDone || p.Abandon {
+		ct := m.closeLocked(ctx, l, false)
+		result.Closeout = &ct
+		m.pruneImages(ctx, false)
+	}
+	return result, nil
+}
+
+// stopLocked is Stop for a ticket already locked and loaded.
+func (m *Manager) stopLocked(ctx context.Context, l loaded, p api.TicketStopParams) (result api.TicketStopResult, err error) {
 	t, st, statePath := l.ticket, l.state, l.statePath
 	if p.Discard && p.KeepCheckouts {
 		return api.TicketStopResult{}, invalid("discard removes the checkouts; it cannot keep them")

@@ -7,9 +7,11 @@ package usage
 
 import (
 	"bufio"
+	"compress/gzip"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -67,7 +69,7 @@ func Signature(configDir string) string {
 	var size int64
 	var newest time.Time
 	filepath.WalkDir(filepath.Join(configDir, "projects"), func(path string, d fs.DirEntry, err error) error {
-		if err != nil || d.IsDir() || d.Type()&fs.ModeSymlink != 0 || !strings.HasSuffix(path, ".jsonl") {
+		if err != nil || d.IsDir() || d.Type()&fs.ModeSymlink != 0 || !isTranscript(path) {
 			return nil
 		}
 		if info, err := d.Info(); err == nil {
@@ -118,7 +120,7 @@ func ReadTranscripts(configDir string) (Transcript, error) {
 			return filepath.SkipAll
 		case err != nil:
 			return err
-		case d.Type()&fs.ModeSymlink != 0, d.IsDir(), !strings.HasSuffix(path, ".jsonl"):
+		case d.Type()&fs.ModeSymlink != 0, d.IsDir(), !isTranscript(path):
 			return nil
 		}
 		return readFile(path, &t, &stamps, seen, models)
@@ -161,6 +163,23 @@ func readFile(path string, t *Transcript, stamps *[]time.Time, seen, models map[
 	})
 }
 
+// GzipSuffix is what a compressed transcript's name ends with (closeout compresses a
+// ticket's transcripts once they are old).
+const GzipSuffix = ".jsonl.gz"
+
+// isTranscript says whether path is a transcript, raw or compressed. A compressed one
+// next to its raw original (a compression that was interrupted) is not counted twice.
+func isTranscript(path string) bool {
+	if strings.HasSuffix(path, ".jsonl") {
+		return true
+	}
+	if !strings.HasSuffix(path, GzipSuffix) {
+		return false
+	}
+	_, err := os.Stat(strings.TrimSuffix(path, ".gz"))
+	return err != nil
+}
+
 // scanFile calls visit with each line of a transcript that parses.
 func scanFile(path string, visit func(line)) error {
 	f, err := os.Open(path)
@@ -168,7 +187,16 @@ func scanFile(path string, visit func(line)) error {
 		return err
 	}
 	defer f.Close()
-	sc := bufio.NewScanner(f)
+	var r io.Reader = f
+	if strings.HasSuffix(path, GzipSuffix) {
+		zr, err := gzip.NewReader(f)
+		if err != nil {
+			return fmt.Errorf("%s: %w", path, err)
+		}
+		defer zr.Close()
+		r = zr
+	}
+	sc := bufio.NewScanner(r)
 	sc.Buffer(make([]byte, 0, 1<<20), 64<<20) // a line can carry a whole file the agent read
 	for sc.Scan() {
 		var l line

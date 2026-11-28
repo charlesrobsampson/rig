@@ -137,6 +137,9 @@ func TestLoadGlobalRejectsBadConfigFiles(t *testing.T) {
 		{"empty keychain service", `{"secrets":{"keychain_service":""}}`, []string{"secrets.keychain_service"}},
 		{"empty agent base", `{"docker":{"agent_base":""}}`, []string{"docker.agent_base"}},
 		{"zero pids limit", `{"docker":{"agent_pids_limit":0}}`, []string{"docker.agent_pids_limit"}},
+		{"zero raw transcript days", `{"closeout":{"transcripts_raw_days":0}}`, []string{"closeout", "transcripts_raw_days"}},
+		{"keep shorter than raw", `{"closeout":{"transcripts_raw_days":60,"transcripts_keep_days":30}}`, []string{"closeout", "transcripts_keep_days"}},
+		{"zero build cache", `{"closeout":{"build_cache_keep_gb":0}}`, []string{"closeout", "build_cache_keep_gb"}},
 		{"empty claude version", `{"docker":{"claude_version":""}}`, []string{"docker.claude_version"}},
 		{"bad egress host", `{"egress":{"default_allow":["bad host!"]}}`, []string{"egress.default_allow", "bad host!"}},
 		{"bad egress port", `{"egress":{"default_ports":[70000]}}`, []string{"egress.default_ports", "70000"}},
@@ -407,5 +410,19 @@ func TestANullInTheVesselIsAnUnsetKeyAndTheMachineValueStays(t *testing.T) {
 	}
 	if g.Limits.MaxActiveTickets != 3 || src.Keys["limits.max_active_tickets"] != "machine" {
 		t.Errorf("limit %d from %s", g.Limits.MaxActiveTickets, src.Keys["limits.max_active_tickets"])
+	}
+}
+
+func TestCloseoutDefaultsAreThirtyDaysAYearAndTenGigabytes(t *testing.T) {
+	got, err := load(t, `{}`, env{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := (config.Closeout{TranscriptsRawDays: 30, TranscriptsKeepDays: 365, BuildCacheKeepGB: 10}); got.Closeout != want {
+		t.Errorf("closeout = %+v, want %+v", got.Closeout, want)
+	}
+	got, err = load(t, `{"closeout":{"transcripts_raw_days":7,"build_cache_keep_gb":2}}`, env{})
+	if err != nil || got.Closeout.TranscriptsRawDays != 7 || got.Closeout.TranscriptsKeepDays != 365 || got.Closeout.BuildCacheKeepGB != 2 {
+		t.Errorf("closeout = %+v, %v; want only the given settings changed", got.Closeout, err)
 	}
 }

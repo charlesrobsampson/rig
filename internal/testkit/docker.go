@@ -29,6 +29,9 @@ type FakeDocker struct {
 	kept     map[string]bool     // container names whose removal leaves them (Keep)
 	ctrs     map[string]*fakeCtr // by id
 	images   map[string]bool
+	imageInf map[string]docker.ImageInfo
+	cache    int64
+	nextImg  int
 	nextNet  int
 	nextCtr  int
 	nextPort int
@@ -46,6 +49,7 @@ type FakeDocker struct {
 	idOnly       bool
 	now          time.Time
 	stats        map[string]docker.ContainerStats
+	pruned       *int64
 }
 
 var _ docker.Docker = (*FakeDocker)(nil)
@@ -65,7 +69,7 @@ type fakeCtr struct {
 
 func NewFakeDocker() *FakeDocker {
 	return &FakeDocker{
-		nets: map[string]*fakeNet{}, ctrs: map[string]*fakeCtr{}, images: map[string]bool{},
+		nets: map[string]*fakeNet{}, ctrs: map[string]*fakeCtr{}, images: map[string]bool{}, imageInf: map[string]docker.ImageInfo{},
 		nextPort: 40000, changed: make(chan struct{}), execs: map[string][]docker.ExecSpec{}, healthImages: map[string]bool{}, onStart: map[string][]func(*fakeCtr){}, builds: map[string]int{},
 	}
 }
@@ -464,10 +468,107 @@ func (f *FakeDocker) BuildImage(ctx context.Context, spec docker.BuildSpec) erro
 		}
 	}
 	f.images[spec.Tag] = true
+	f.nextImg++
+	f.imageInf[spec.Tag] = docker.ImageInfo{ID: fmt.Sprintf("sha256:img%d", f.nextImg), Ref: spec.Tag, Size: 1 << 20, Created: time.Unix(int64(f.nextImg), 0), Labels: spec.Labels}
+	f.cache += 1 << 20
 	f.builds[spec.Tag]++
 	f.lastBuild = spec
 	f.buildLog = append(f.buildLog, spec)
 	return nil
+}
+
+// AddImageInfo says a labelled image exists locally, as a build would leave it. A zero
+// Created is later than every image added before, like a newer build.
+func (f *FakeDocker) AddImageInfo(info docker.ImageInfo) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.nextImg++
+	if info.ID == "" {
+		info.ID = fmt.Sprintf("sha256:img%d", f.nextImg)
+	}
+	if info.Created.IsZero() {
+		info.Created = time.Unix(int64(f.nextImg), 0)
+	}
+	f.images[info.Ref] = true
+	f.imageInf[info.Ref] = info
+}
+
+// SetBuildCache sets how many bytes of build cache the fake holds; PrunedTo is what the
+// last PruneBuildCache asked to keep (-1 before any).
+func (f *FakeDocker) SetBuildCache(n int64) { f.mu.Lock(); f.cache = n; f.mu.Unlock() }
+func (f *FakeDocker) PrunedTo() int64 {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.pruned == nil {
+		return -1
+	}
+	return *f.pruned
+}
+
+func (f *FakeDocker) ListImages(ctx context.Context, labels map[string]string) ([]docker.ImageInfo, error) {
+	unlock, err := f.begin(ctx)
+	if err != nil {
+		return nil, err
+	}
+	defer unlock()
+	var out []docker.ImageInfo
+	for ref, info := range f.imageInf {
+		if f.images[ref] && hasLabels(info.Labels, labels) {
+			out = append(out, info)
+		}
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].Ref < out[j].Ref })
+	return out, nil
+}
+
+func (f *FakeDocker) RemoveImage(ctx context.Context, ref string) error {
+	unlock, err := f.begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer unlock()
+	if !f.images[ref] {
+		return fmt.Errorf("%w: image %s", docker.ErrNotFound, ref)
+	}
+	for _, c := range f.ctrs {
+		if c.info.Image == ref {
+			return fmt.Errorf("%w: image %s is being used by container %s", docker.ErrInUse, ref, c.info.Name)
+		}
+	}
+	delete(f.images, ref)
+	delete(f.imageInf, ref)
+	return nil
+}
+
+func (f *FakeDocker) PruneBuildCache(ctx context.Context, keepBytes int64) error {
+	unlock, err := f.begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer unlock()
+	f.pruned = &keepBytes
+	if f.cache > keepBytes {
+		f.cache = keepBytes
+	}
+	return nil
+}
+
+func (f *FakeDocker) DiskUsage(ctx context.Context) (docker.DiskUsage, error) {
+	unlock, err := f.begin(ctx)
+	if err != nil {
+		return docker.DiskUsage{}, err
+	}
+	defer unlock()
+	var u docker.DiskUsage
+	for ref := range f.images {
+		sz := int64(1 << 20)
+		if info, ok := f.imageInf[ref]; ok {
+			sz = info.Size
+		}
+		u.ImageBytes += sz
+	}
+	u.BuildCacheBytes = f.cache
+	return u, nil
 }
 
 func (f *FakeDocker) ImageExists(ctx context.Context, ref string) (bool, error) {

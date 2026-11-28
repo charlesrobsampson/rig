@@ -33,7 +33,7 @@ func mapError(text string) error {
 		return wrap(docker.ErrExists)
 	case strings.Contains(lower, "port is already allocated"), strings.Contains(lower, "address already in use"),
 		strings.Contains(lower, "has active endpoints"), strings.Contains(lower, "cannot remove a running container"), strings.Contains(lower, "container is running"),
-		strings.Contains(lower, "is in use"):
+		strings.Contains(lower, "is in use"), strings.Contains(lower, "is being used by"):
 		return wrap(docker.ErrInUse)
 	case strings.Contains(lower, "is not running"):
 		return wrap(docker.ErrNotRunning)

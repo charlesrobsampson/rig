@@ -30,13 +30,19 @@ imports and marks the ticket stopped but leaves the directories in place.
 imported, the checkouts are removed whatever they hold, and the ticket's branch is
 deleted from the main repository (unless it is checked out there). The ticket's directory
 is kept as <id>.discarded-<time> in the tickets directory, and the id can be created
-again. It asks first unless --yes is given.`,
+again. It asks first unless --yes is given.
+
+--abandon ends a ticket that will not be finished: it is stopped as usual (work still
+held blocks it unless --force; the branches are kept), recorded as abandoned and closed
+out (see rig closeout). Stopping a ticket that is done closes it out the same way.`,
 		Args: usageArgs(cobra.ExactArgs(1)),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			p.ID = args[0]
 			switch {
 			case p.Discard && p.KeepCheckouts:
 				return usageError(errors.New("--discard removes the checkouts; it cannot be used with --keep-checkouts"))
+			case p.Abandon && (p.Discard || p.KeepCheckouts):
+				return usageError(errors.New("--abandon cannot be used with --discard or --keep-checkouts"))
 			case p.Discard && !yes && !confirm(cmd, "--discard throws away all the work of "+p.ID+": its checkouts and its branch in the main repository. Continue? [y/N] "):
 				return fmt.Errorf("aborted")
 			case p.Force && !p.Discard && !yes && !confirm(cmd, "--force discards uncommitted work in the checkouts of "+p.ID+". Continue? [y/N] "):
@@ -70,6 +76,13 @@ again. It asks first unless --yes is given.`,
 			if res.Archive != "" {
 				fmt.Fprintf(cmd.OutOrStdout(), "\narchived as: %s\n", res.Archive)
 			}
+			if ct := res.Closeout; ct != nil {
+				failure := ""
+				if ct.Error != "" {
+					failure = " (" + ct.Error + ")"
+				}
+				fmt.Fprintf(cmd.OutOrStdout(), "\nclosed out: %s, %s -> %s%s\n", ct.Status, humanBytes(ct.BytesBefore), humanBytes(ct.BytesAfter), failure)
+			}
 			if len(res.Resources) > 0 {
 				fmt.Fprintf(cmd.OutOrStdout(), "\nremoved: %s\n", strings.Join(res.Resources, ", "))
 			}
@@ -80,6 +93,7 @@ again. It asks first unless --yes is given.`,
 	f.BoolVar(&p.Force, "force", false, "discard uncommitted and unimportable work instead of refusing")
 	f.BoolVar(&p.KeepCheckouts, "keep-checkouts", false, "import and mark stopped, but leave the checkout directories")
 	f.BoolVar(&p.Discard, "discard", false, "throw the work away: import nothing, remove the checkouts, delete the ticket's branch")
+	f.BoolVar(&p.Abandon, "abandon", false, "end the ticket for good: stop it, then close it out (keep only its record)")
 	f.BoolVar(&yes, "yes", false, "do not ask for confirmation")
 	return cmd
 }

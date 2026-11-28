@@ -1,6 +1,9 @@
 package usage_test
 
 import (
+	"bytes"
+	"compress/gzip"
+	"github.com/charlesrobsampson/rig/internal/pricing"
 	"os"
 	"path/filepath"
 	"testing"
@@ -92,5 +95,60 @@ func TestSignatureChangesWithTheTranscripts(t *testing.T) {
 	write(t, filepath.Join(dir, "projects", "-work", "a.jsonl"), "{}\n{}\n")
 	if two := usage.Signature(dir); empty == one || one == two || usage.Signature(dir) != two {
 		t.Errorf("signatures %q %q %q", empty, one, two)
+	}
+}
+
+func gzipFile(t *testing.T, path string) {
+	t.Helper()
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var buf bytes.Buffer
+	zw := gzip.NewWriter(&buf)
+	zw.Write(data)
+	zw.Close()
+	if err := os.WriteFile(path+".gz", buf.Bytes(), 0o600); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestCompressedTranscriptsCountTheSameAsRawOnes(t *testing.T) {
+	dir := t.TempDir()
+	raw := filepath.Join(dir, "projects", "-work", "s1.jsonl")
+	write(t, raw, session)
+	before, err := usage.ReadTranscripts(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	prices, err := pricing.Default()
+	if err != nil {
+		t.Fatal(err)
+	}
+	dirBefore, err := usage.ReadDir(dir, time.Time{}, prices)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sigRaw := usage.Signature(dir)
+
+	gzipFile(t, raw)
+	// a compression that was interrupted leaves both: the request still counts once
+	if both, _ := usage.ReadTranscripts(dir); both.Tokens != before.Tokens || both.Requests != before.Requests {
+		t.Errorf("raw and compressed side by side = %+v, want %+v", both, before)
+	}
+	os.Remove(raw)
+	after, err := usage.ReadTranscripts(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if after.Tokens != before.Tokens || after.Requests != before.Requests || after.WorkSeconds != before.WorkSeconds || !after.First.Equal(before.First) {
+		t.Errorf("compressed = %+v, want %+v", after, before)
+	}
+	dirAfter, err := usage.ReadDir(dir, time.Time{}, prices)
+	if err != nil || dirAfter.CostUSD != dirBefore.CostUSD || dirAfter.Total.Requests != dirBefore.Total.Requests || len(dirAfter.Sessions) != 1 {
+		t.Errorf("ReadDir compressed = %+v, %v; want the cost and requests of %+v", dirAfter, err, dirBefore)
+	}
+	if usage.Signature(dir) == sigRaw {
+		t.Error("the signature did not change when the transcript was compressed")
 	}
 }
