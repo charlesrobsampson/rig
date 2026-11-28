@@ -191,15 +191,14 @@ func TestTheTesterGetsItsOwnCopyOfThePinnedCommitInATmuxImage(t *testing.T) {
 			t.Errorf("a ticket file is writable by the tester: %s", m)
 		}
 	}
-	tmux := false
 	for _, b := range r.dk.Builds() {
-		tmux = tmux || strings.HasPrefix(b.Tag, "rig-agent-tmux:")
+		if strings.HasPrefix(b.Tag, "rig-agent-tmux:") {
+			t.Errorf("a separate tmux image was built: %s", b.Tag)
+		}
 	}
-	if !tmux || !strings.HasPrefix(r.dk.ContainerSpec("rig-demo-tester-agent").Image, "rig-agent-tmux:") {
-		t.Errorf("the tester did not run in the tmux image: %+v", r.dk.ContainerSpec("rig-demo-tester-agent"))
-	}
-	if rc := r.dk.ContainerSpec("rig-demo-review-agent"); strings.HasPrefix(rc.Image, "rig-agent-tmux:") {
-		t.Error("the reviewer runs in the tmux image")
+	ti, ri := r.dk.ContainerSpec("rig-demo-tester-agent").Image, r.dk.ContainerSpec("rig-demo-review-agent").Image
+	if !strings.HasPrefix(ti, "rig-agent:") || ti != ri {
+		t.Errorf("the tester and the reviewer should share the agent image (which has tmux): %q vs %q", ti, ri)
 	}
 
 	prompt := r.spawnPrompt("tester")

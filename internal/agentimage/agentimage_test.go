@@ -204,22 +204,47 @@ func TestConcurrentEnsuresBuildOnce(t *testing.T) {
 	}
 }
 
-func TestTheTmuxImageIsALayerOverTheAgentImageAndLeavesItAlone(t *testing.T) {
+func TestTheBuiltRecipeInstallsTmuxOnBothPackageManagers(t *testing.T) {
 	d := fake(t)
-	b := agentimage.New(d, "", nil)
-	agent, _ := ensure(t, b, "golang:1.24")
-	tag, err := b.EnsureWithTmux(ctx, "golang:1.24")
-	if err != nil || !strings.HasPrefix(tag, "rig-agent-tmux:") {
-		t.Fatalf("tag = %q, %v", tag, err)
+	var recipe string
+	d.OnBuild(func(spec docker.BuildSpec) error {
+		raw, err := os.ReadFile(filepath.Join(spec.ContextDir, "Dockerfile"))
+		recipe = string(raw)
+		return err
+	})
+	ensure(t, agentimage.New(d, "", nil), "golang:1.24")
+	// Join continuation lines, drop comments, then look at each install command's words.
+	var cmds []string
+	for _, l := range strings.Split(strings.ReplaceAll(recipe, "\\\n", " "), "\n") {
+		if l = strings.TrimSpace(l); l != "" && !strings.HasPrefix(l, "#") {
+			cmds = append(cmds, l)
+		}
 	}
-	builds := d.Builds()
-	if len(builds) != 2 || builds[1].Args["BASE"] != agent {
-		t.Fatalf("builds = %+v, want the tmux layer on %s", builds, agent)
-	}
-	if again, err := b.EnsureWithTmux(ctx, "golang:1.24"); err != nil || again != tag || len(d.Builds()) != 2 {
-		t.Errorf("second call = %q, %v, %d builds; want it cached", again, err, len(d.Builds()))
-	}
-	if same, built := ensure(t, b, "golang:1.24"); built || same != agent {
-		t.Errorf("the agent image changed: %q built %v", same, built)
+	for _, install := range []string{"apt-get install", "apk add"} {
+		found := false
+		for _, c := range cmds {
+			_, after, ok := strings.Cut(c, install)
+			if !ok {
+				continue
+			}
+			found = true
+			// The command ends at the first separator or shell keyword.
+			for _, end := range []string{";", "&&", " elif ", " else ", " fi"} {
+				if i := strings.Index(after, end); i >= 0 {
+					after = after[:i]
+				}
+			}
+			words := strings.FieldsFunc(after, func(r rune) bool { return r == ' ' || r == ';' || r == '&' })
+			has := false
+			for _, w := range words {
+				has = has || w == "tmux"
+			}
+			if !has {
+				t.Errorf("%q does not install tmux: %s", install, c)
+			}
+		}
+		if !found {
+			t.Errorf("the recipe has no %q command", install)
+		}
 	}
 }

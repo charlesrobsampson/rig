@@ -1,5 +1,6 @@
 # The agent image: the service's own toolchain image plus what an agent needs
-# (docs/spikes/04-agent-container.md §1). Built by rig; the base comes in as BASE.
+# (docs/spikes/04-agent-container.md §1). tmux is here so any agent can run tests that
+# drive a terminal program. Built by rig; the base comes in as BASE.
 ARG BASE=debian:bookworm-slim
 FROM ${BASE}
 USER root
@@ -12,10 +13,10 @@ RUN for f in /usr/local/share/ca-certificates/*.crt; do \
     done; true
 RUN set -e; \
     if command -v apt-get >/dev/null 2>&1; then \
-      apt-get update && apt-get install -y --no-install-recommends git ca-certificates curl procps ripgrep bash \
+      apt-get update && apt-get install -y --no-install-recommends git ca-certificates curl procps ripgrep bash tmux \
       && rm -rf /var/lib/apt/lists/*; \
     elif command -v apk >/dev/null 2>&1; then \
-      apk add --no-cache git ca-certificates curl procps ripgrep bash libgcc libstdc++; \
+      apk add --no-cache git ca-certificates curl procps ripgrep bash tmux libgcc libstdc++; \
     else \
       echo "rig: cannot add git and curl to this base image: it has neither apt-get nor apk" >&2; exit 1; \
     fi
