@@ -45,6 +45,8 @@ type waitVessel struct {
 
 	mu sync.Mutex
 	c  *client.Client
+
+	dialMu sync.Mutex // one redial at a time, so the daemon is started once
 }
 
 // redial connects again. With rest it lets the connection rest first. A connect that
@@ -52,6 +54,8 @@ type waitVessel struct {
 // until ctx ends, except an error that waiting cannot mend: the daemon could not be
 // started (see client.IsPermanent), which is returned at once.
 func (v *waitVessel) redial(ctx context.Context, rest bool) (*client.Client, error) {
+	v.dialMu.Lock()
+	defer v.dialMu.Unlock()
 	delay := waitRetry
 	for {
 		if rest {

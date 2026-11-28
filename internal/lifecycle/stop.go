@@ -47,9 +47,12 @@ func (m *Manager) Stop(ctx context.Context, p api.TicketStopParams) (result api.
 		if err != nil || !p.Discard {
 			return
 		}
-		if aerr := m.archive(p.ID); aerr != nil {
+		to, aerr := m.archive(p.ID)
+		if aerr != nil {
 			result, err = api.TicketStopResult{}, &api.Error{Code: api.CodeInternal, Message: fmt.Sprintf("ticket %q was discarded but its directory could not be archived: %v; stop it again with discard to retry", p.ID, aerr)}
+			return
 		}
+		result.Archive = to
 	}()
 	t, st, statePath := l.ticket, l.state, l.statePath
 	if p.Discard && p.KeepCheckouts {
@@ -259,8 +262,8 @@ func (m *Manager) recordStopped(path string, targets []stopTarget, removed map[s
 
 // archive renames the ticket's directory to <id>.discarded-<UTC time>, with -2, -3...
 // added when that name is taken, and so frees the id. A dot is not valid in a ticket
-// id, so nothing reads the archive as a ticket.
-func (m *Manager) archive(id string) error {
+// id, so nothing reads the archive as a ticket. It returns the archive's path.
+func (m *Manager) archive(id string) (string, error) {
 	from := filepath.Join(m.opts.Dir, id)
 	base := from + domain.DiscardedMarker + m.opts.Clock.Now().UTC().Format("20060102T150405Z")
 	for n := 1; ; n++ {
@@ -271,6 +274,6 @@ func (m *Manager) archive(id string) error {
 		if _, err := os.Lstat(to); err == nil {
 			continue
 		}
-		return os.Rename(from, to)
+		return to, m.rename(from, to)
 	}
 }

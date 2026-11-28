@@ -450,3 +450,73 @@ func TestListingAndScansIgnoreArchives(t *testing.T) {
 		t.Fatalf("list = %v, %v; an archive must not be a ticket", list, err)
 	}
 }
+
+func TestDiscardReportsWhereTheTicketWent(t *testing.T) {
+	f := newFixture(t, domain.SandboxContainer)
+	f.create("demo", testkit.NewRepo(t))
+	f.mustStart("demo", "")
+	res, err := f.lc.Stop(ctx, api.TicketStopParams{ID: "demo", Discard: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := filepath.Join(f.dir, "demo"+domain.DiscardedMarker+epoch.UTC().Format("20060102T150405Z")); res.Archive != want {
+		t.Errorf("archive = %q, want %q", res.Archive, want)
+	}
+	f.create("demo", testkit.NewRepo(t))
+	f.mustStart("demo", "")
+	if plain := f.mustStop("demo", false, false); plain.Archive != "" {
+		t.Errorf("a plain stop reported an archive: %q", plain.Archive)
+	}
+}
+
+func TestDiscardThatCannotRemoveACheckoutDoesNotArchive(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("a directory the owner cannot write cannot be built as root")
+	}
+	f := newFixture(t, domain.SandboxContainer)
+	f.create("demo", testkit.NewRepo(t))
+	started := f.mustStart("demo", "")
+	locked := filepath.Join(started.Checkouts[0].Path, "locked")
+	os.MkdirAll(locked, 0o700)
+	os.WriteFile(filepath.Join(locked, "f"), []byte("x"), 0o600)
+	os.Chmod(locked, 0o500) // its file cannot be unlinked
+	t.Cleanup(func() { os.Chmod(locked, 0o700) })
+
+	_, err := f.lc.Stop(ctx, api.TicketStopParams{ID: "demo", Discard: true})
+	var e *api.Error
+	if !errors.As(err, &e) || e.Code != api.CodeInternal || !strings.Contains(e.Message, "checkouts could not be removed") {
+		t.Fatalf("error = %v, want the checkout failure", err)
+	}
+	if !exists(filepath.Join(f.dir, "demo", "state.json")) {
+		t.Error("the ticket was archived although a checkout is still there")
+	}
+	entries, _ := os.ReadDir(f.dir)
+	for _, en := range entries {
+		if strings.Contains(en.Name(), domain.DiscardedMarker) {
+			t.Errorf("unexpected archive %s", en.Name())
+		}
+	}
+}
+
+func TestDiscardWhoseRenameFailsKeepsTheTicketAndARetryCompletes(t *testing.T) {
+	f := newFixture(t, domain.SandboxContainer)
+	f.create("demo", testkit.NewRepo(t))
+	f.mustStart("demo", "")
+	f.lc.SetRename(func(string, string) error { return errors.New("disk on fire") })
+	_, err := f.lc.Stop(ctx, api.TicketStopParams{ID: "demo", Discard: true})
+	var e *api.Error
+	if !errors.As(err, &e) || e.Code != api.CodeInternal || !strings.Contains(e.Message, "disk on fire") {
+		t.Fatalf("error = %v, want internal naming the cause", err)
+	}
+	if !exists(filepath.Join(f.dir, "demo", "state.json")) {
+		t.Fatal("the ticket is gone although it was not archived")
+	}
+	f.lc.SetRename(os.Rename)
+	res, err := f.lc.Stop(ctx, api.TicketStopParams{ID: "demo", Discard: true})
+	if err != nil {
+		t.Fatalf("the retry: %v", err)
+	}
+	if !exists(res.Archive) || exists(filepath.Join(f.dir, "demo")) {
+		t.Errorf("the retry did not archive: %+v", res)
+	}
+}

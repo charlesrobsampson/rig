@@ -67,6 +67,9 @@ again. It asks first unless --yes is given.`,
 			if len(res.Services) == 0 && len(res.Resources) == 0 {
 				fmt.Fprintf(cmd.OutOrStdout(), "%s is already stopped\n", p.ID)
 			}
+			if res.Archive != "" {
+				fmt.Fprintf(cmd.OutOrStdout(), "\narchived as: %s\n", res.Archive)
+			}
 			if len(res.Resources) > 0 {
 				fmt.Fprintf(cmd.OutOrStdout(), "\nremoved: %s\n", strings.Join(res.Resources, ", "))
 			}

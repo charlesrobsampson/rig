@@ -651,3 +651,22 @@ func TestContainerAgentsReportCostThroughTheirEventsFile(t *testing.T) {
 		t.Errorf("a malformed cost line changed the cost: %+v", c)
 	}
 }
+
+func TestAnArchivedDiscardedTicketIsNotWatched(t *testing.T) {
+	f := newFixture(t)
+	pane := f.launch("gone", "api")
+	f.term.SetHeuristic(pane, domain.AgentWorking)
+	from := filepath.Join(f.dir, "gone")
+	to := from + ".discarded-20261106T120000Z"
+	if err := os.Rename(from, to); err != nil {
+		t.Fatal(err)
+	}
+	f.poll()
+	st, err := f.states.Load(filepath.Join(to, "state.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := st.Services["api"].Agent.State; got != domain.AgentUnknown {
+		t.Errorf("the archive's agent was updated to %s", got)
+	}
+}

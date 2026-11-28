@@ -2,13 +2,13 @@ package lifecycle
 
 import (
 	"fmt"
-	"github.com/charlesrobsampson/rig/internal/domain"
 	"os"
 	"path/filepath"
 	"sort"
 	"strings"
 
 	"github.com/charlesrobsampson/rig/internal/api"
+	"github.com/charlesrobsampson/rig/internal/domain"
 	"github.com/charlesrobsampson/rig/internal/state"
 )
 

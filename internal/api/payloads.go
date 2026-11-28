@@ -236,6 +236,9 @@ type TicketStopResult struct {
 	// Resources lists the Docker containers and networks this stop removed
 	// ("container rig-demo-svc1", "network rig-demo").
 	Resources []string `json:"resources,omitempty"`
+	// Archive is where a discarding stop put the ticket's directory
+	// (<id>.discarded-<time>), absent for any other stop.
+	Archive string `json:"archive,omitempty"`
 }
 
 // StopInfo says what happened to one service's checkout.
