@@ -13,6 +13,7 @@ import (
 
 	"github.com/charlesrobsampson/rig/internal/api"
 	"github.com/charlesrobsampson/rig/internal/clock"
+	"github.com/charlesrobsampson/rig/internal/domain"
 	"github.com/charlesrobsampson/rig/internal/events"
 	"github.com/charlesrobsampson/rig/internal/store"
 )
@@ -186,7 +187,7 @@ func (s *Service) Poll(ctx context.Context) {
 		if ctx.Err() != nil {
 			return
 		}
-		if e.IsDir() && !strings.HasPrefix(e.Name(), ".") {
+		if e.IsDir() && domain.IsTicketDir(e.Name()) {
 			if _, err := os.Stat(filepath.Join(s.o.Dir, e.Name(), "ticket.yaml")); err == nil {
 				s.update(ctx, e.Name())
 			}

@@ -78,6 +78,9 @@ func hasTickets(h config.NamedVessel) bool {
 		return false
 	}
 	for _, e := range entries {
+		if !domain.IsTicketDir(e.Name()) {
+			continue // an archive of a discarded ticket is not one
+		}
 		if _, err := os.Stat(filepath.Join(g.TicketsDir(), e.Name(), "ticket.yaml")); err == nil {
 			return true
 		}
