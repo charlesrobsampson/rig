@@ -123,6 +123,9 @@ func (m *Manager) Closeout(ctx context.Context, p api.CloseoutParams) (api.Close
 			}
 			l, unlock, err := m.begin(e.Name())
 			if err != nil {
+				if _, closedOut := readCloseout(filepath.Join(m.opts.Dir, e.Name())); !closedOut {
+					res.Tickets = append(res.Tickets, api.CloseoutTicket{ID: e.Name(), Status: "failed", Error: err.Error()})
+				}
 				continue
 			}
 			if at, _ := finishedAt(l.state); !at.IsZero() {
@@ -203,10 +206,22 @@ func (m *Manager) closeLocked(ctx context.Context, l loaded, dry bool) (out api.
 	age := m.opts.Clock.Now().Sub(finished)
 	day := 24 * time.Hour
 	switch {
-	case rec.Transcripts == transcriptsDeleted:
 	case age >= time.Duration(cfg.TranscriptsKeepDays)*day:
-		if rec.Agents == nil {
+		// The numbers are saved, and the record says the transcripts are gone, before the
+		// first one is removed: a failure or a crash part-way leaves stats on the saved
+		// numbers, and a later run finishes the deleting.
+		if rec.Transcripts != transcriptsDeleted && rec.Agents == nil {
 			rec.Agents = m.snapshotAgents(l)
+		}
+		if !dry {
+			if !closed {
+				rec.ClosedAt, rec.BytesBefore = m.opts.Clock.Now(), out.BytesBefore
+			}
+			rec.Transcripts = transcriptsDeleted
+			if err := writeCloseout(l.dir, rec); err != nil {
+				return fail(fmt.Errorf("write %s: %w", closeoutFile, err))
+			}
+			closed = true
 		}
 		n, err := m.sweepTranscripts(l.dir, dry, true)
 		if err != nil {
@@ -214,8 +229,7 @@ func (m *Manager) closeLocked(ctx context.Context, l loaded, dry bool) (out api.
 		}
 		out.Deleted = n
 		if !dry {
-			os.RemoveAll(filepath.Join(l.dir, ".rig-claude")) // only empty directories are left
-			rec.Transcripts = transcriptsDeleted
+			pruneEmptyDirs(l.dir)
 		}
 	case age >= time.Duration(cfg.TranscriptsRawDays)*day && rec.Transcripts == transcriptsRaw:
 		n, err := m.sweepTranscripts(l.dir, dry, false)
@@ -227,7 +241,7 @@ func (m *Manager) closeLocked(ctx context.Context, l loaded, dry bool) (out api.
 			rec.Transcripts = transcriptsCompressed
 		}
 	}
-	if closed && out.Compressed == 0 && out.Deleted == 0 {
+	if closed && out.Status == "unchanged" && out.Compressed == 0 && out.Deleted == 0 {
 		return out
 	}
 	if closed {
@@ -299,11 +313,30 @@ func (m *Manager) sweepTranscripts(ticketDir string, dry, remove bool) (int, err
 		case dry:
 			return nil
 		case remove:
-			return os.Remove(path)
+			return m.removeFile(path)
 		}
 		return compressFile(path)
 	})
 	return n, err
+}
+
+// pruneEmptyDirs removes the directories under each agent's projects directory that
+// deleting the transcripts left empty.
+func pruneEmptyDirs(ticketDir string) {
+	roles, _ := os.ReadDir(filepath.Join(ticketDir, ".rig-claude"))
+	for _, r := range roles {
+		root := filepath.Join(ticketDir, ".rig-claude", r.Name(), "projects")
+		var dirs []string
+		filepath.WalkDir(root, func(p string, d fs.DirEntry, err error) error {
+			if err == nil && d.IsDir() {
+				dirs = append(dirs, p)
+			}
+			return nil
+		})
+		for i := len(dirs) - 1; i >= 0; i-- {
+			os.Remove(dirs[i]) // fails, harmlessly, while it holds anything
+		}
+	}
 }
 
 // compressFile gzips a raw transcript beside itself and removes the original only once

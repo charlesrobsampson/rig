@@ -77,7 +77,11 @@ out (see rig closeout). Stopping a ticket that is done closes it out the same wa
 				fmt.Fprintf(cmd.OutOrStdout(), "\narchived as: %s\n", res.Archive)
 			}
 			if ct := res.Closeout; ct != nil {
-				fmt.Fprintf(cmd.OutOrStdout(), "\nclosed out: %s, %s -> %s%s\n", ct.Status, humanBytes(ct.BytesBefore), humanBytes(ct.BytesAfter), map[bool]string{true: " (" + ct.Error + ")"}[ct.Error != ""])
+				failure := ""
+				if ct.Error != "" {
+					failure = " (" + ct.Error + ")"
+				}
+				fmt.Fprintf(cmd.OutOrStdout(), "\nclosed out: %s, %s -> %s%s\n", ct.Status, humanBytes(ct.BytesBefore), humanBytes(ct.BytesAfter), failure)
 			}
 			if len(res.Resources) > 0 {
 				fmt.Fprintf(cmd.OutOrStdout(), "\nremoved: %s\n", strings.Join(res.Resources, ", "))

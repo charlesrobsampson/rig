@@ -484,3 +484,113 @@ func TestAbandonWithUncommittedWorkIsBlockedUnlessForced(t *testing.T) {
 }
 
 func jsonUnmarshal(data []byte, v any) error { return json.Unmarshal(data, v) }
+
+func TestAbandoningAFinishedTicketDoesNotMoveItsFinishTime(t *testing.T) {
+	t.Parallel()
+	c := newCloseFixture(t)
+	path, _ := c.finish("done1", testkit.NewRepo(t))
+	if _, err := c.lc.Stop(ctx, api.TicketStopParams{ID: "done1"}); err != nil {
+		t.Fatal(err)
+	}
+	c.clock.Advance(40 * 24 * time.Hour)
+	if _, err := c.lc.Stop(ctx, api.TicketStopParams{ID: "done1", Abandon: true}); err != nil {
+		t.Fatal(err)
+	}
+	if c.state("done1").AbandonedAt != nil {
+		t.Error("a done ticket was marked abandoned")
+	}
+	// the stop closed it again, 40 days after it finished (not after the abandon)
+	if !exists(filepath.Join(path, ".rig-claude", "svc1", "projects", "-work", "s.jsonl.gz")) {
+		t.Error("the transcript was not gzipped 40 days after the ticket finished")
+	}
+
+	c.create("open1", testkit.NewRepo(t))
+	c.mustStart("open1", "")
+	if _, err := c.lc.Stop(ctx, api.TicketStopParams{ID: "open1", Abandon: true}); err != nil {
+		t.Fatal(err)
+	}
+	first := *c.state("open1").AbandonedAt
+	c.clock.Advance(time.Hour)
+	if _, err := c.lc.Stop(ctx, api.TicketStopParams{ID: "open1", Abandon: true}); err != nil {
+		t.Fatal(err)
+	}
+	if got := c.state("open1").AbandonedAt; got == nil || !got.Equal(first) {
+		t.Errorf("abandoned_at moved from %v to %v", first, got)
+	}
+}
+
+func TestDeletingOldTranscriptsKeepsTheSettingsAndASnapshotSurvivesAFailedDelete(t *testing.T) {
+	t.Parallel()
+	c := newCloseFixture(t)
+	path, _ := c.finish("demo", testkit.NewRepo(t))
+	cfg := filepath.Join(path, ".rig-claude", "svc1")
+	write(t, filepath.Join(cfg, "projects", "-work", "other.jsonl"), transcript)
+	c.mustCloseout("demo")
+	stats := func() api.TicketStats {
+		res, err := c.lc.Stats(ctx, api.StatsParams{IDs: []string{"demo"}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return res.Tickets[0]
+	}
+	want := stats().Tokens
+
+	c.clock.Advance(400 * 24 * time.Hour)
+	removed := 0
+	c.lc.SetRemoveFile(func(p string) error {
+		if removed++; removed == 2 {
+			return errors.New("disk on fire")
+		}
+		return os.Remove(p)
+	})
+	if ct := c.mustCloseoutAny("demo"); ct.Status != "failed" {
+		t.Fatalf("closeout = %+v, want the failed delete reported", ct)
+	}
+	if got := stats().Tokens; got != want {
+		t.Errorf("tokens after a half-done delete = %+v, want %+v", got, want)
+	}
+	c.lc.SetRemoveFile(os.Remove)
+	if ct := c.mustCloseout("demo"); ct.Deleted != 1 {
+		t.Errorf("the retry = %+v, want it to delete what was left", ct)
+	}
+	if got := stats().Tokens; got != want {
+		t.Errorf("tokens after the retry = %+v, want %+v", got, want)
+	}
+	if !exists(filepath.Join(cfg, "settings.json")) {
+		t.Error("the agent's settings were deleted with the transcripts")
+	}
+	if exists(filepath.Join(cfg, "projects", "-work")) {
+		t.Error("the emptied transcript directory is still there")
+	}
+}
+
+func (c *closeFixture) mustCloseoutAny(id string) api.CloseoutTicket {
+	c.t.Helper()
+	res, err := c.closeout(id)
+	var apiErr *api.Error
+	if errors.As(err, &apiErr) {
+		return api.CloseoutTicket{ID: id, Status: "failed", Error: apiErr.Message}
+	}
+	if err != nil || len(res.Tickets) != 1 {
+		c.t.Fatalf("closeout = %+v, %v", res, err)
+	}
+	return res.Tickets[0]
+}
+
+func TestAllDoneReportsATicketItCouldNotRead(t *testing.T) {
+	t.Parallel()
+	c := newCloseFixture(t)
+	c.finish("done1", testkit.NewRepo(t))
+	write(t, filepath.Join(c.dir, "broken", "state.json"), "{not json")
+	res, err := c.lc.Closeout(ctx, api.CloseoutParams{AllDone: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := map[string]string{}
+	for _, ct := range res.Tickets {
+		got[ct.ID] = ct.Status
+	}
+	if got["done1"] != "closed" || got["broken"] != "failed" {
+		t.Errorf("tickets = %v", got)
+	}
+}

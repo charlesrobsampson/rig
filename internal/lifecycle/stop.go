@@ -65,7 +65,9 @@ func (m *Manager) Stop(ctx context.Context, p api.TicketStopParams) (result api.
 	if err != nil || p.Discard || p.KeepCheckouts {
 		return result, err
 	}
-	if p.Abandon {
+	// An abandon never changes when a finished ticket finished: the retention periods
+	// run from that day.
+	if at, _ := finishedAt(l.state); p.Abandon && at.IsZero() {
 		at := m.opts.Clock.Now()
 		if err := m.opts.States.Update(l.statePath, func(s *state.State) error { s.AbandonedAt = &at; return nil }); err != nil {
 			return api.TicketStopResult{}, &api.Error{Code: api.CodeInternal, Message: fmt.Sprintf("record the abandonment: %v", err)}
