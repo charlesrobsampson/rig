@@ -197,8 +197,12 @@ func (m *Manager) beginRound(id, by string) error {
 	switch {
 	case r != nil && r.Status == domain.ReviewReviewing:
 		return &api.Error{Code: api.CodeConflict, Message: fmt.Sprintf("review round %d is still running; wait for its findings", r.Round)}
-	case r != nil && r.Status == domain.ReviewStopped && !human:
-		return &api.Error{Code: api.CodeConflict, Message: "the review loop was stopped (" + r.Reason + "); a person decides what happens next"}
+	case r != nil && r.Status == domain.ReviewStopped && !human && !questionAnswered(l.dir, target.Name, *r):
+		msg := "the review loop was stopped (" + r.Reason + "); a person decides what happens next"
+		if r.Asked {
+			msg = "the review loop was stopped on your question (" + r.Reason + "); it continues once a person has answered it by message"
+		}
+		return &api.Error{Code: api.CodeConflict, Message: msg}
 	}
 	rec := l.state.Services[target.Name].Checkout
 	if rec.Path == "" {
@@ -222,10 +226,14 @@ func (m *Manager) beginRound(id, by string) error {
 	// the round cap and the budget keep what the loop has used.
 	awaiting := r != nil && r.Status == domain.ReviewAwaitingReady
 	lost := awaiting && len(r.Rounds) > 0 && r.Rounds[len(r.Rounds)-1].Commit == ""
-	resumed := r != nil && r.Asked && r.Status == domain.ReviewStopped && human
+	resumed := r != nil && r.Asked && r.Status == domain.ReviewStopped && (human || questionAnswered(l.dir, target.Name, *r))
 	newLoop := r == nil || (awaiting && !lost) || (r.Status == domain.ReviewStopped && human && !resumed)
+	// A round counted again keeps its first start: findings the reviewer journaled
+	// before the loss belong to it, so a verdict cannot see none of them.
+	var firstAt time.Time
 	if lost {
 		cp := *r
+		firstAt = cp.Rounds[len(cp.Rounds)-1].At
 		cp.Round--
 		cp.Rounds = cp.Rounds[:len(cp.Rounds)-1]
 		r = &cp
@@ -252,9 +260,27 @@ func (m *Manager) beginRound(id, by string) error {
 		}
 		cur.Status, cur.Reason, cur.By, cur.Asked = domain.ReviewReviewing, "", "", false
 		cur.Round++
-		cur.Rounds = append(cur.Rounds, state.ReviewRound{Round: cur.Round, At: m.opts.Clock.Now().UTC()})
+		at := m.opts.Clock.Now().UTC()
+		if lost && !firstAt.IsZero() {
+			at = firstAt
+		}
+		cur.Rounds = append(cur.Rounds, state.ReviewRound{Round: cur.Round, At: at})
 	})
 	return nil
+}
+
+// questionAnswered says whether a person has messaged the coder (delivered) since the
+// loop stopped on the coder's question.
+func questionAnswered(ticketDir, coder string, r state.Review) bool {
+	if !r.Asked || r.Status != domain.ReviewStopped {
+		return false
+	}
+	for _, m := range peopleToCoder(ticketDir, coder) {
+		if !m.At.Before(r.At) {
+			return true
+		}
+	}
+	return false
 }
 
 // stopForQuestion stops a loop that is waiting on the coder's fixes when the coder
@@ -511,13 +537,17 @@ func (m *Manager) closeRound(id string, data json.RawMessage) error {
 		return fmt.Errorf("this is round %d, not %d", r.Round, d.Round)
 	}
 	records, _ := journal.Read(l.dir)
-	findings, _ := roundRecords(records, target.Name, r.Rounds[len(r.Rounds)-1].At, time.Time{})
+	since := r.Rounds[len(r.Rounds)-1].At
+	findings, _ := roundRecords(records, target.Name, since, time.Time{})
 	verdict := ""
 	for i := len(records) - 1; i >= 0; i-- {
 		if records[i].Kind == VerdictKind && records[i].Service == domain.ReviewerService {
 			verdict = records[i].Text
 			break
 		}
+	}
+	if blocking, _, _ := countSeverities(findings); blocking > 0 && !strings.HasPrefix(verdict, "Blocking findings") {
+		return fmt.Errorf("round %d has %d blocking findings; the verdict cannot pass it (journal \"Blocking findings: %d\", or lower the severity with a new review.result)", r.Round, blocking, blocking)
 	}
 	closed := timeline.ReviewRoundClosedData{Round: r.Round, Verdict: timeline.Excerpt(verdict)}
 	closed.Blocking, closed.ShouldFix, closed.Nit = countSeverities(findings)
