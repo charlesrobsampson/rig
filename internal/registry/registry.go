@@ -267,6 +267,9 @@ func (r *Registry) load(id string) api.TicketGetResult {
 		if q := st.Question; q != nil {
 			res.Summary.Question = &api.QuestionSummary{Service: q.Service, Text: q.Text, At: q.At}
 		}
+		if r := st.Rejected; r != nil {
+			res.Summary.Rejected = &api.RejectedSummary{Service: r.Service, Kind: r.Kind, Why: r.Why, At: r.At}
+		}
 		if r := st.PhaseRequest; r != nil {
 			res.Summary.PhaseRequest = &api.PhaseRequestSummary{To: r.To, Service: r.Service, Reason: r.Reason, At: r.At}
 		}

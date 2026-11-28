@@ -539,10 +539,14 @@ func pad(s string, w int) string {
 }
 
 func phaseCell(t api.TicketSummary) string {
+	cell := string(t.Phase)
 	if t.Phase == "" {
-		return "-"
+		cell = "-"
 	}
-	return string(t.Phase)
+	if t.Rejected != nil {
+		cell += " (rejected record)"
+	}
+	return cell
 }
 
 // agentsCell is one light per service: "● api  ○ web".

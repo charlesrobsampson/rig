@@ -297,6 +297,9 @@ func TestTheLoopStopsForAPersonAtACapOrADispute(t *testing.T) {
 			if err := r.record("svc1", "review.ready", "", nil); err == nil {
 				t.Error("an agent restarted a stopped loop")
 			}
+			if msg := r.last("svc1"); !strings.Contains(msg, "Your review.ready was not taken") || !strings.Contains(msg, "a person decides") {
+				t.Errorf("a refused review.ready after the stop was explained as %q", msg)
+			}
 			// A person can restart it, as a new loop.
 			res, err := r.lc.ReviewerStart(ctx, api.ReviewerParams{Ticket: "demo"})
 			if err != nil || res.Status != domain.ReviewReviewing || res.Round != 1 {

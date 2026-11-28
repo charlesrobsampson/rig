@@ -15,6 +15,7 @@ import (
 	"math"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strconv"
 	"strings"
 	"sync"
@@ -54,9 +55,14 @@ type Options struct {
 	// its own kinds (review.ready, review.result, review.reply, verdict) and ignores the
 	// rest. Its error is recorded as a record.rejected record.
 	Review func(ticket, service, kind, text string, data json.RawMessage) error
-	// Tell types a message from rig into an agent. It is used to tell the reviewer or
-	// tester why a record of theirs was rejected; nil tells no one.
+	// Tell types a message from rig into an agent, queued while the agent cannot take
+	// it. It tells an agent why a record of its was rejected; nil tells no one.
 	Tell func(ticket, service, text string)
+	// Rejected is told of each record rig refused (kind when known, why, the raw text
+	// cut at 2,000 bytes), so the ticket can show it; Accepted of each valid record, so
+	// the ticket can stop showing it. Either may be nil.
+	Rejected func(ticket, service, kind, why, raw string)
+	Accepted func(ticket, service string)
 }
 
 type Supervisor struct {
@@ -430,13 +436,11 @@ func (s *Supervisor) journalEvents(ticket, service string, complete []byte) {
 		line = strings.TrimSpace(line)
 		entry, err := journal.Parse(line)
 		if err != nil {
-			s.rejectRecord(ticketDir, ticket, service, line, err)
+			s.rejectRecord(ticketDir, ticket, service, rawKind(line), line, err)
 			continue
 		}
 		if s.appendRecord(ticketDir, ticket, service, api.JournalSourceContainer, entry) == nil {
-			if err := s.act(ticket, service, entry); err != nil {
-				s.rejectRecord(ticketDir, ticket, service, line, err)
-			}
+			s.acted(ticketDir, ticket, service, entry, line, s.act(ticket, service, entry))
 		}
 	}
 	if err := journal.SetOffset(ticketDir, service, int64(len(complete))); err != nil {
@@ -444,22 +448,56 @@ func (s *Supervisor) journalEvents(ticket, service string, complete []byte) {
 	}
 }
 
-// rejectedQuote bounds how much of a refused line rig keeps: enough to see what the
-// agent tried, never a copy of something huge.
-const rejectedQuote = 200
+// rejectedQuote bounds how much of a refused line rig keeps in the journal: enough to
+// see what the agent tried (a whole question), never a copy of something huge.
+const rejectedQuote = 2000
 
-// rejectRecord journals why an agent's record was refused, so the agent's mistake (or
-// a format that is hard to write) is visible instead of silently lost.
-func (s *Supervisor) rejectRecord(ticketDir, ticket, service, line string, why error) {
-	quote := line
-	if len(quote) > rejectedQuote {
-		quote = strings.ToValidUTF8(quote[:rejectedQuote], "")
+// toldQuote is how much of it is typed back to the agent, which has it in its own history.
+const toldQuote = 200
+
+var kindInLine = regexp.MustCompile(`"kind"\s*:\s*"([a-z][a-z0-9_.-]{0,63})"`)
+
+// rawKind finds the kind of a record that does not parse (cut-off JSON), if it got that far.
+func rawKind(line string) string {
+	if m := kindInLine.FindStringSubmatch(line); m != nil {
+		return m[1]
 	}
-	data, _ := json.Marshal(map[string]string{"line": strings.ToValidUTF8(quote, "")})
+	return ""
+}
+
+func cut(s string, n int) string {
+	if len(s) > n {
+		s = s[:n]
+	}
+	return strings.ToValidUTF8(s, "")
+}
+
+// acted finishes a record that was journaled: an error from whoever acts on it makes
+// it rejected, otherwise it clears an earlier rejection from the same agent.
+func (s *Supervisor) acted(ticketDir, ticket, service string, e journal.Entry, line string, err error) {
+	if err != nil {
+		s.rejectRecord(ticketDir, ticket, service, e.Kind, line, err)
+		return
+	}
+	if s.opts.Accepted != nil {
+		s.opts.Accepted(ticket, service)
+	}
+}
+
+// rejectRecord journals why an agent's record was refused, shows it on the ticket, and
+// types the reason into the agent, so a mistake is neither silent nor lost.
+func (s *Supervisor) rejectRecord(ticketDir, ticket, service, kind, line string, why error) {
+	quote := cut(line, rejectedQuote)
+	data, _ := json.Marshal(map[string]string{"line": quote})
 	s.appendRecord(ticketDir, ticket, service, api.JournalSourceRig, journal.Entry{Kind: "record.rejected", Text: why.Error(), Data: data})
-	// A reviewer or tester has no one else watching its journal: tell it, and only it.
-	if s.opts.Tell != nil && (service == domain.ReviewerService || service == domain.TesterService) {
-		s.opts.Tell(ticket, service, fmt.Sprintf("rig: your journal record was rejected: %s\nIt began: %s\nWrite the JSON to a file with a quoted heredoc (cat > /tmp/record.json <<'EOF' ... EOF), check it is one valid JSON object, and journal it again with: rig agent-event --file /tmp/record.json", why.Error(), strings.ToValidUTF8(quote, "")))
+	if s.opts.Rejected != nil {
+		s.opts.Rejected(ticket, service, kind, why.Error(), quote)
+	}
+	// A review.ready from the coder is refused with its own explanation (the review
+	// loop types it), so it is not told twice.
+	coderReady := kind == "review.ready" && service != domain.ReviewerService && service != domain.TesterService
+	if s.opts.Tell != nil && !coderReady {
+		s.opts.Tell(ticket, service, fmt.Sprintf("Your journal record was rejected: %s\nIt began: %s\nWrite the JSON to a file with a quoted heredoc (cat > /tmp/record.json <<'EOF' ... EOF), check it is one valid JSON object, and journal it again with: rig agent-event --file /tmp/record.json", why.Error(), cut(line, toldQuote)))
 	}
 }
 
@@ -503,10 +541,8 @@ func (s *Supervisor) Record(ctx context.Context, p api.AgentRecordParams) error 
 	if err := s.appendRecord(ticketDir, p.Ticket, p.Service, api.JournalSourceHost, entry); err != nil {
 		return err
 	}
-	if err := s.act(p.Ticket, p.Service, entry); err != nil {
-		line, _ := json.Marshal(entry)
-		s.rejectRecord(ticketDir, p.Ticket, p.Service, string(line), err)
-	}
+	line, _ := json.Marshal(entry)
+	s.acted(ticketDir, p.Ticket, p.Service, entry, string(line), s.act(p.Ticket, p.Service, entry))
 	return nil
 }
 

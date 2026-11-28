@@ -2,6 +2,7 @@ package lifecycle
 
 import (
 	"context"
+	"path/filepath"
 	"strings"
 
 	"github.com/charlesrobsampson/rig/internal/api"
@@ -35,6 +36,57 @@ func (m *Manager) AskQuestion(id, service, text string) error {
 	}
 	m.note(l.dir, timeline.QuestionAsked, "agent:"+service, service, timeline.QuestionAskedData{Text: timeline.Excerpt(text)})
 	return nil
+}
+
+// RejectRecord notes that rig refused an agent's journal record, so the ticket shows
+// it. A refused question is kept as the open question, with the raw text, so a person
+// can still answer it.
+func (m *Manager) RejectRecord(id, service, kind, why, raw string) error {
+	l, unlock, err := m.begin(id)
+	if err != nil {
+		return err
+	}
+	defer unlock()
+	if !hasService(l.ticket, service) {
+		return nil
+	}
+	at := m.opts.Clock.Now().UTC()
+	asked := false
+	err = m.opts.States.Update(l.statePath, func(s *state.State) error {
+		s.Rejected = &state.Rejected{Service: service, Kind: kind, Why: why, At: at}
+		if kind == "question" && strings.TrimSpace(raw) != "" {
+			s.Question = &state.Question{Service: service, Text: raw, At: at}
+			asked = true
+		}
+		return nil
+	})
+	if err == nil && asked {
+		m.note(l.dir, timeline.QuestionAsked, "agent:"+service, service, timeline.QuestionAskedData{Text: timeline.Excerpt(raw)})
+	}
+	return err
+}
+
+// RecordAccepted clears the rejected record the ticket shows once the same agent
+// leaves a valid one. It does nothing (and writes nothing) when there is none.
+func (m *Manager) RecordAccepted(id, service string) error {
+	if domain.ValidateTicketID(id) != nil {
+		return nil
+	}
+	path := filepath.Join(m.opts.Dir, id, "state.json")
+	if st, err := m.opts.States.Load(path); err != nil || st.Rejected == nil || st.Rejected.Service != service {
+		return nil
+	}
+	_, unlock, err := m.begin(id)
+	if err != nil {
+		return err
+	}
+	defer unlock()
+	return m.opts.States.Update(path, func(s *state.State) error {
+		if s.Rejected != nil && s.Rejected.Service == service {
+			s.Rejected = nil
+		}
+		return nil
+	})
 }
 
 // AnswerQuestion is told of a message a person sent, and delivered, to a service. It

@@ -36,6 +36,8 @@ type TicketSummary struct {
 	PhaseRequest *PhaseRequestSummary `json:"phase_request,omitempty"`
 	// Question is an agent's open question to a person, until a message to that service answers it.
 	Question *QuestionSummary `json:"question,omitempty"`
+	// Rejected is a record rig refused from an agent, until that agent's next valid one.
+	Rejected *RejectedSummary `json:"rejected,omitempty"`
 	// Review is where the ticket's review loop stands, once it has begun.
 	Review *ReviewSummary `json:"review,omitempty"`
 	// AISummary is the language model's note on the ticket, when a summarizer is
@@ -398,6 +400,14 @@ type ReviewUpdatedData struct {
 	Round  int                 `json:"round"`
 	Commit string              `json:"commit,omitempty"`
 	Reason string              `json:"reason,omitempty"`
+}
+
+// RejectedSummary is a journal record rig refused and who wrote it.
+type RejectedSummary struct {
+	Service string    `json:"service"`
+	Kind    string    `json:"kind,omitempty"`
+	Why     string    `json:"why"`
+	At      time.Time `json:"at"`
 }
 
 // QuestionSummary is a question an agent asked a person and who asked.
