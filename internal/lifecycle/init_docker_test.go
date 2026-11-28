@@ -4,7 +4,6 @@ package lifecycle_test
 
 import (
 	"context"
-	"github.com/charlesrobsampson/rig/internal/api"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -13,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/charlesrobsampson/rig/internal/api"
 	"github.com/charlesrobsampson/rig/internal/config"
 	"github.com/charlesrobsampson/rig/internal/docker"
 	"github.com/charlesrobsampson/rig/internal/docker/dockercli"
@@ -57,7 +57,12 @@ func TestStartOnARealContainerWithoutInitRecreatesItAndKeepsTheCheckout(t *testi
 		dk.RemoveContainer(ctx, name, true)
 	})
 
-	res := f.mustStart(id, domain.SandboxContainer)
+	// The first start builds the agent image; offline that fails, which is a missing
+	// prerequisite and not a bug in what is tested.
+	res, err := f.start(id, domain.SandboxContainer)
+	if err != nil {
+		t.Skipf("the first start failed (the agent image needs network access to build): %v", err)
+	}
 	checkout := res.Checkouts[0].Path
 	scratch := filepath.Join(checkout, "uncommitted.txt")
 	if err := os.WriteFile(scratch, []byte("work in progress"), 0o644); err != nil {
