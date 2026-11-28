@@ -21,6 +21,7 @@ import (
 )
 
 func TestStatsMeasureAgentsPhasesGatesAndChangesAndAddUpTheVessel(t *testing.T) {
+	t.Parallel()
 	dir := filepath.Join(testkit.RealTempDir(t), "tickets")
 	clock := testkit.NewFakeClock(epoch)
 	states := state.NewManager(clock)

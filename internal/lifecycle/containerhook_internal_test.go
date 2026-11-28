@@ -13,6 +13,7 @@ import (
 // The hook command runs under the container's sh (dash on Debian), whose echo would
 // turn JSON escapes like \n and \\ into real characters and break a record in two.
 func TestTheContainerHookWritesItsArgumentExactly(t *testing.T) {
+	t.Parallel()
 	events := filepath.Join(t.TempDir(), "events.log")
 	args := []string{
 		"working",

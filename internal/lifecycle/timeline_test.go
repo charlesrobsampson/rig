@@ -49,6 +49,7 @@ func only(entries []tline.Entry, kind string) []map[string]any {
 }
 
 func TestTheLifecycleActionsEachAppendOneEntryAndRefusedOnesNone(t *testing.T) {
+	t.Parallel()
 	f := newFixtureWithGates(t, domain.SandboxHost, []domain.Gate{domain.GatePlanApproval})
 	path := f.create("demo", testkit.NewRepo(t))
 	f.mustStart("demo", domain.SandboxHost)
@@ -96,6 +97,7 @@ func TestTheLifecycleActionsEachAppendOneEntryAndRefusedOnesNone(t *testing.T) {
 }
 
 func TestAReviewRoundsAreRecordedAndSurviveAResetLoop(t *testing.T) {
+	t.Parallel()
 	r := newReviewRig(t, "{}")
 	sha1 := r.commit("a.txt", "first\n")
 	r.record("svc1", "review.ready", "done", nil)
@@ -145,6 +147,7 @@ func TestAReviewRoundsAreRecordedAndSurviveAResetLoop(t *testing.T) {
 }
 
 func TestStatsFallBackToStateForATicketWithoutATimeline(t *testing.T) {
+	t.Parallel()
 	r := newReviewRig(t, "{}")
 	r.commit("a.txt", "first\n")
 	r.record("svc1", "review.ready", "done", nil)
@@ -158,6 +161,7 @@ func TestStatsFallBackToStateForATicketWithoutATimeline(t *testing.T) {
 }
 
 func TestAPersonsReviewDecisionAndARigStopAreRecorded(t *testing.T) {
+	t.Parallel()
 	r := newReviewRig(t, "{max_rounds: 1}")
 	r.commit("a.txt", "first\n")
 	r.record("svc1", "review.ready", "done", nil)
@@ -182,6 +186,7 @@ func TestAPersonsReviewDecisionAndARigStopAreRecorded(t *testing.T) {
 }
 
 func TestAPersonStartingANewLoopOverAStoppedOneKeepsTheOldRounds(t *testing.T) {
+	t.Parallel()
 	r := newReviewRig(t, "{max_rounds: 1}")
 	r.commit("a.txt", "first\n")
 	r.record("svc1", "review.ready", "", nil)

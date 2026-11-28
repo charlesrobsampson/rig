@@ -34,6 +34,7 @@ func (f *fixture) signoff(override bool) (api.TestsSignoffResult, error) {
 }
 
 func TestStepsAreTickedInStateJSONAndSurviveARestart(t *testing.T) {
+	t.Parallel()
 	f := signoffFixture(t, signoffGates)
 	if res, err := f.step("login", true); err != nil || !res.Done || res.SignedOff {
 		t.Fatalf("tick = %+v, %v", res, err)
@@ -58,6 +59,7 @@ func TestStepsAreTickedInStateJSONAndSurviveARestart(t *testing.T) {
 }
 
 func TestStepErrors(t *testing.T) {
+	t.Parallel()
 	f := signoffFixture(t, signoffGates)
 	if _, err := f.step("nope", true); apiCode(t, err) != api.CodeNotFound || !strings.Contains(err.Error(), "login, logout") {
 		t.Errorf("unknown step = %v", err)
@@ -76,6 +78,7 @@ func TestStepErrors(t *testing.T) {
 }
 
 func TestSigningOffNeedsEveryStepUnlessOverridden(t *testing.T) {
+	t.Parallel()
 	f := signoffFixture(t, signoffGates)
 	f.step("login", true)
 	_, err := f.signoff(false)
@@ -98,6 +101,7 @@ func TestSigningOffNeedsEveryStepUnlessOverridden(t *testing.T) {
 }
 
 func TestSigningOffRecordsTheGateApprovalAndUnlocksTheMove(t *testing.T) {
+	t.Parallel()
 	f := signoffFixture(t, signoffGates)
 	if _, err := f.setPhase("demo", domain.PhaseReview, ""); apiCode(t, err) != api.CodeBlocked {
 		t.Fatalf("moving before the sign-off = %v", err)
@@ -133,6 +137,7 @@ func TestSigningOffRecordsTheGateApprovalAndUnlocksTheMove(t *testing.T) {
 }
 
 func TestUntickingAStepWithdrawsTheSignoff(t *testing.T) {
+	t.Parallel()
 	f := signoffFixture(t, signoffGates)
 	f.step("login", true)
 	f.step("logout", true)
@@ -160,6 +165,7 @@ func TestUntickingAStepWithdrawsTheSignoff(t *testing.T) {
 }
 
 func TestSignoffWithoutTheGateRequiredStillRecordsTheSignoff(t *testing.T) {
+	t.Parallel()
 	f := signoffFixture(t, strict) // plan and review only
 	f.step("login", true)
 	f.step("logout", true)
@@ -173,6 +179,7 @@ func TestSignoffWithoutTheGateRequiredStillRecordsTheSignoff(t *testing.T) {
 }
 
 func TestSignoffNeedsTheTestPhaseAndSomethingToSignOff(t *testing.T) {
+	t.Parallel()
 	f := newFixtureWithGates(t, domain.SandboxContainer, signoffGates)
 	f.create("demo", testkit.NewRepo(t))
 	writeManualTests(t, f, twoSteps)

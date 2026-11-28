@@ -38,6 +38,7 @@ func hostFile(t *testing.T, content string) string {
 }
 
 func TestPlacedFilesArriveIgnoredAndAreRefreshedAtEveryStart(t *testing.T) {
+	t.Parallel()
 	for _, sandbox := range []domain.Sandbox{domain.SandboxHost, domain.SandboxContainer} {
 		t.Run(string(sandbox), func(t *testing.T) {
 			f, _, _ := agentsFixture(t, withAuth(config.AuthProfile{Type: domain.AuthOAuthToken, Secrets: []string{"WORK_TOKEN"}}))
@@ -65,6 +66,7 @@ func TestPlacedFilesArriveIgnoredAndAreRefreshedAtEveryStart(t *testing.T) {
 }
 
 func TestBadPlacedFilesAreRefusedBeforeAnythingStarts(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		name string
 		from func(t *testing.T) string

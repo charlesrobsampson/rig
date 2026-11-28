@@ -128,6 +128,7 @@ func currentBranch(t *testing.T, dir string) string {
 }
 
 func TestStartProvisionsOneCheckoutPerServiceChosenByTheSandbox(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name     string
 		global   domain.Sandbox
@@ -179,6 +180,7 @@ func TestStartProvisionsOneCheckoutPerServiceChosenByTheSandbox(t *testing.T) {
 }
 
 func TestStartHonorsAPerServiceSandbox(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, domain.SandboxContainer)
 	a, b := testkit.NewRepo(t), testkit.NewRepo(t)
 	ticketDir := f.create("mixed", a, b)
@@ -196,6 +198,7 @@ func TestStartHonorsAPerServiceSandbox(t *testing.T) {
 }
 
 func TestStartIsIdempotent(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, domain.SandboxContainer)
 	repo := testkit.NewRepo(t)
 	f.create("demo", repo)
@@ -224,6 +227,7 @@ func TestStartIsIdempotent(t *testing.T) {
 }
 
 func TestStartAnnouncesWhatItDid(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, domain.SandboxContainer)
 	f.create("demo", testkit.NewRepo(t), testkit.NewRepo(t))
 	f.mustStart("demo", "")
@@ -239,6 +243,7 @@ func TestStartAnnouncesWhatItDid(t *testing.T) {
 }
 
 func TestAFailureOnALaterServiceRollsBackTheEarlierOnes(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, domain.SandboxContainer)
 	a, b := testkit.NewRepo(t), testkit.NewRepo(t)
 	ticketDir := f.create("demo", a, b)
@@ -271,6 +276,7 @@ func TestAFailureOnALaterServiceRollsBackTheEarlierOnes(t *testing.T) {
 }
 
 func TestStartAdoptsACheckoutALostStateRecordLeftBehind(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, domain.SandboxContainer)
 	repo := testkit.NewRepo(t)
 	ticketDir := f.create("demo", repo)
@@ -289,6 +295,7 @@ func TestStartAdoptsACheckoutALostStateRecordLeftBehind(t *testing.T) {
 }
 
 func TestStartReprovisionsACheckoutThatWasDeleted(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, domain.SandboxContainer)
 	f.create("demo", testkit.NewRepo(t))
 	first := f.mustStart("demo", "")
@@ -301,6 +308,7 @@ func TestStartReprovisionsACheckoutThatWasDeleted(t *testing.T) {
 }
 
 func TestStartRefusesAPathThatIsNotAMatchingCheckout(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, domain.SandboxContainer)
 	a, b := testkit.NewRepo(t), testkit.NewRepo(t)
 	ticketDir := f.create("demo", a, b)
@@ -331,6 +339,7 @@ func TestStartRefusesAPathThatIsNotAMatchingCheckout(t *testing.T) {
 }
 
 func TestStartReportsABranchCheckedOutInTheMainRepoAsAConflict(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, domain.SandboxHost)
 	repo := testkit.NewRepo(t)
 	f.create("demo", repo)
@@ -343,6 +352,7 @@ func TestStartReportsABranchCheckedOutInTheMainRepoAsAConflict(t *testing.T) {
 }
 
 func TestStartErrors(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, domain.SandboxContainer)
 	repo := testkit.NewRepo(t)
 	ticketDir := f.create("demo", repo)
@@ -400,6 +410,7 @@ func TestStartErrors(t *testing.T) {
 }
 
 func TestConcurrentStartsCreateEachCheckoutOnce(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, domain.SandboxContainer)
 	f.create("demo", testkit.NewRepo(t), testkit.NewRepo(t))
 	var wg sync.WaitGroup
@@ -434,6 +445,7 @@ func TestConcurrentStartsCreateEachCheckoutOnce(t *testing.T) {
 }
 
 func TestAStartedTicketShowsUpAsProvisioned(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, domain.SandboxContainer)
 	f.create("demo", testkit.NewRepo(t))
 	f.mustStart("demo", "")
@@ -444,6 +456,7 @@ func TestAStartedTicketShowsUpAsProvisioned(t *testing.T) {
 }
 
 func TestDryRunReportsLaunchesWithoutSecretsOrSideEffects(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, domain.SandboxContainer)
 	repo := testkit.NewRepo(t)
 	path := f.create("demo", repo)

@@ -25,6 +25,7 @@ func names(dk *testkit.FakeDocker) []string {
 }
 
 func TestAnAgentContainerIsNamedByVesselTicketAndRole(t *testing.T) {
+	t.Parallel()
 	one := domain.Ticket{ID: "j66", Services: []domain.Service{{Name: "jybe"}}}
 	two := domain.Ticket{ID: "j66", Services: []domain.Service{{Name: "api"}, {Name: "web"}}}
 	for _, tt := range []struct {
@@ -54,6 +55,7 @@ func TestAnAgentContainerIsNamedByVesselTicketAndRole(t *testing.T) {
 }
 
 func TestContainersCarryTheNamesAndLabelsDockerPsShows(t *testing.T) {
+	t.Parallel()
 	f, dk, _ := agentsFixture(t, func(o *lifecycle.Options) { o.Vessel = "acme" })
 	f.create("demo", testkit.NewRepo(t), testkit.NewRepo(t))
 	f.mustStart("demo", domain.SandboxContainer)
@@ -73,6 +75,7 @@ func TestContainersCarryTheNamesAndLabelsDockerPsShows(t *testing.T) {
 }
 
 func TestAOneServiceTicketsAgentHasNoServiceInItsName(t *testing.T) {
+	t.Parallel()
 	f, dk, _ := agentsFixture(t, nil)
 	f.create("demo", testkit.NewRepo(t))
 	f.mustStart("demo", domain.SandboxContainer)
@@ -82,6 +85,7 @@ func TestAOneServiceTicketsAgentHasNoServiceInItsName(t *testing.T) {
 }
 
 func TestTheTitleLabelIsCutAtSixtyCharacters(t *testing.T) {
+	t.Parallel()
 	f, dk, _ := agentsFixture(t, nil)
 	long := strings.Repeat("é", 59) + "abcdef"
 	repo := testkit.NewRepo(t)
@@ -118,6 +122,7 @@ func legacyAgent(t *testing.T, dk *testkit.FakeDocker, current string, init bool
 }
 
 func TestAnOldNamedAgentContainerIsFoundByLabelsAndRenamedWhenRecreated(t *testing.T) {
+	t.Parallel()
 	f, dk, term := agentsFixture(t, func(o *lifecycle.Options) { o.Global.Docker.AgentPidsLimit = 4096 })
 	f.create("demo", testkit.NewRepo(t))
 	res := f.mustStart("demo", domain.SandboxContainer)
@@ -133,6 +138,7 @@ func TestAnOldNamedAgentContainerIsFoundByLabelsAndRenamedWhenRecreated(t *testi
 }
 
 func TestAnOldNamedAgentContainerThatIsFineIsKeptNotDuplicated(t *testing.T) {
+	t.Parallel()
 	f, dk, term := agentsFixture(t, nil)
 	f.create("demo", testkit.NewRepo(t))
 	res := f.mustStart("demo", domain.SandboxContainer)
@@ -152,6 +158,7 @@ func TestAnOldNamedAgentContainerThatIsFineIsKeptNotDuplicated(t *testing.T) {
 // only by id, a ticket with a service, a dependency and a proxy still starts, restarts,
 // shows its logs and stops.
 func TestNoLookupIsByName(t *testing.T) {
+	t.Parallel()
 	f, dk, _ := internalFixture(t, nil)
 	dk.IDsOnly()
 	dk.AddImage("postgres:16")
@@ -184,6 +191,7 @@ func TestNoLookupIsByName(t *testing.T) {
 // A second guard beside IDsOnly, for the paths a test does not run: no code that
 // manages containers passes a name (a variable called name, or a Name field) to Docker.
 func TestNoSourceLooksAContainerUpByName(t *testing.T) {
+	t.Parallel()
 	bad := regexp.MustCompile(`\.(Inspect|Start|Stop|Remove)Container\(\w+, (name|[\w.]*\.Name)\b|\.(Logs|ContainerPids|ContainerStats|Exec)\(\w+, (name|[\w.]*\.Name)\b`)
 	for _, dir := range []string{".", "../egress", "../reconcile", "../docker/network"} {
 		files, _ := filepath.Glob(filepath.Join(dir, "*.go"))

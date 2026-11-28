@@ -40,6 +40,7 @@ func networkNames(t *testing.T, dk *testkit.FakeDocker) []string {
 }
 
 func TestStartCreatesTheTicketNetworkOnce(t *testing.T) {
+	t.Parallel()
 	f, dk, _ := dockerFixture(t, domain.NetworkBridge)
 	f.create("demo", testkit.NewRepo(t))
 	res := f.mustStart("demo", domain.SandboxContainer)
@@ -57,6 +58,7 @@ func TestStartCreatesTheTicketNetworkOnce(t *testing.T) {
 }
 
 func TestInternalModeCreatesAnInternalNetworkAndTheEgressBridge(t *testing.T) {
+	t.Parallel()
 	f, dk, _ := dockerFixture(t, domain.NetworkInternal)
 	f.create("demo", testkit.NewRepo(t))
 	res := f.mustStart("demo", domain.SandboxContainer)
@@ -74,6 +76,7 @@ func TestInternalModeCreatesAnInternalNetworkAndTheEgressBridge(t *testing.T) {
 }
 
 func TestTheTicketsNetworkModeComesFromTicketYaml(t *testing.T) {
+	t.Parallel()
 	f, dk, _ := dockerFixture(t, domain.NetworkBridge)
 	path := f.create("demo", testkit.NewRepo(t))
 	raw, _ := os.ReadFile(filepath.Join(path, "ticket.yaml"))
@@ -85,6 +88,7 @@ func TestTheTicketsNetworkModeComesFromTicketYaml(t *testing.T) {
 }
 
 func TestTwoTicketsGetTheirOwnNetworks(t *testing.T) {
+	t.Parallel()
 	f, dk, _ := dockerFixture(t, domain.NetworkBridge)
 	f.create("one", testkit.NewRepo(t))
 	f.create("two", testkit.NewRepo(t))
@@ -96,6 +100,7 @@ func TestTwoTicketsGetTheirOwnNetworks(t *testing.T) {
 }
 
 func TestAHostOnlyTicketNeedsNoDocker(t *testing.T) {
+	t.Parallel()
 	f, dk, _ := dockerFixture(t, domain.NetworkBridge)
 	f.create("demo", testkit.NewRepo(t))
 	dk.Down(docker.ErrUnavailable) // Docker is not even running
@@ -106,6 +111,7 @@ func TestAHostOnlyTicketNeedsNoDocker(t *testing.T) {
 }
 
 func TestStartNeedsDockerForContainerWork(t *testing.T) {
+	t.Parallel()
 	f, dk, _ := dockerFixture(t, domain.NetworkBridge)
 	f.create("demo", testkit.NewRepo(t))
 	dk.Down(docker.ErrUnavailable)
@@ -123,6 +129,7 @@ func TestStartNeedsDockerForContainerWork(t *testing.T) {
 }
 
 func TestAMismatchedExistingNetworkIsAConflict(t *testing.T) {
+	t.Parallel()
 	f, dk, _ := dockerFixture(t, domain.NetworkInternal)
 	f.create("demo", testkit.NewRepo(t))
 	dk.CreateNetwork(ctx, docker.NetworkSpec{Name: "rig-demo", Labels: docker.Labels("demo", "", docker.RoleNetwork)}) // not internal
@@ -133,6 +140,7 @@ func TestAMismatchedExistingNetworkIsAConflict(t *testing.T) {
 }
 
 func TestStopRemovesTheNetworkAndForgetsIt(t *testing.T) {
+	t.Parallel()
 	f, dk, _ := dockerFixture(t, domain.NetworkInternal)
 	f.create("demo", testkit.NewRepo(t))
 	f.mustStart("demo", domain.SandboxContainer)
@@ -146,6 +154,7 @@ func TestStopRemovesTheNetworkAndForgetsIt(t *testing.T) {
 }
 
 func TestStopWithAForeignContainerStillAttachedReportsItAndKeepsTheCheckout(t *testing.T) {
+	t.Parallel()
 	f, dk, clock := dockerFixture(t, domain.NetworkBridge)
 	f.create("demo", testkit.NewRepo(t))
 	res := f.mustStart("demo", domain.SandboxContainer)
@@ -175,6 +184,7 @@ func TestStopWithAForeignContainerStillAttachedReportsItAndKeepsTheCheckout(t *t
 }
 
 func TestStopOfARefusedDirtyCheckoutLeavesTheNetwork(t *testing.T) {
+	t.Parallel()
 	f, dk, _ := dockerFixture(t, domain.NetworkBridge)
 	f.create("demo", testkit.NewRepo(t))
 	res := f.mustStart("demo", domain.SandboxContainer)

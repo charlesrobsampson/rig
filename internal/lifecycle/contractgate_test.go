@@ -21,6 +21,7 @@ func agree(t *testing.T, dir string) {
 }
 
 func TestApprovingThePlanNeedsAnAgreedContractForMultiServiceTickets(t *testing.T) {
+	t.Parallel()
 	f := newFixtureWithGates(t, domain.SandboxContainer, strict)
 	dir := bareTwoServiceTicket(t, f, "demo")
 
@@ -43,6 +44,7 @@ func TestApprovingThePlanNeedsAnAgreedContractForMultiServiceTickets(t *testing.
 }
 
 func TestGuidanceCommentsAndWhitespaceCountAsEmpty(t *testing.T) {
+	t.Parallel()
 	f := newFixtureWithGates(t, domain.SandboxContainer, strict)
 	dir := bareTwoServiceTicket(t, f, "demo")
 	os.WriteFile(filepath.Join(dir, "contract.md"), []byte("# C\n\n## Agreed\n<!-- guidance -->\n\n   \n## Proposed changes\n"), 0o600)
@@ -56,6 +58,7 @@ func TestGuidanceCommentsAndWhitespaceCountAsEmpty(t *testing.T) {
 }
 
 func TestSingleServiceTicketsNeedNoContract(t *testing.T) {
+	t.Parallel()
 	f := newFixtureWithGates(t, domain.SandboxContainer, strict)
 	f.create("solo", testkit.NewRepo(t))
 	f.mustApprove("solo", domain.GatePlanApproval, "")
@@ -63,12 +66,14 @@ func TestSingleServiceTicketsNeedNoContract(t *testing.T) {
 }
 
 func TestTheContractIsNotRequiredWhenNoServiceRequiresThePlanGate(t *testing.T) {
+	t.Parallel()
 	f := newFixtureWithGates(t, domain.SandboxContainer, nil)
 	bareTwoServiceTicket(t, f, "demo")
 	f.mustSet("demo", domain.PhaseImplement, "")
 }
 
 func TestAnApprovedPlanDoesNotLetAnEmptiedContractThrough(t *testing.T) {
+	t.Parallel()
 	f := newFixtureWithGates(t, domain.SandboxContainer, strict)
 	dir := twoServiceTicket(t, f, "demo")
 	agree(t, dir)

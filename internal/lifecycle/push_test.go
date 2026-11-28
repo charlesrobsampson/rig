@@ -89,6 +89,7 @@ func runPush(t *testing.T, f *fixture, service string) (api.PushRunResult, error
 }
 
 func TestPushIsRefusedOutsideThePushPhase(t *testing.T) {
+	t.Parallel()
 	repo, bare := pushRepo(t)
 	f := newFixture(t, domain.SandboxContainer)
 	f.lc = lifecycle.New(lifecycle.Options{Dir: f.dir, States: f.states, Bus: f.bus, Clock: testkit.NewFakeClock(epoch),
@@ -120,6 +121,7 @@ func TestPushIsRefusedOutsideThePushPhase(t *testing.T) {
 }
 
 func TestMixedModesEachBehaveAsConfiguredAndTheTicketIsDone(t *testing.T) {
+	t.Parallel()
 	r1, bare1 := pushRepo(t)
 	r2, bare2 := pushRepo(t)
 	f, gh, res := pushFixture(t, []string{"merge", "pr"}, r1, r2)
@@ -163,6 +165,7 @@ func TestMixedModesEachBehaveAsConfiguredAndTheTicketIsDone(t *testing.T) {
 }
 
 func TestAPartialFailureDoesNotMarkDoneAndARerunRetriesOnlyTheFailedService(t *testing.T) {
+	t.Parallel()
 	r1, bare1 := pushRepo(t)
 	r2, bare2 := pushRepo(t)
 	f, _, res := pushFixture(t, []string{"push-branch", "push-branch"}, r1, r2)
@@ -225,6 +228,7 @@ func TestAPartialFailureDoesNotMarkDoneAndARerunRetriesOnlyTheFailedService(t *t
 }
 
 func TestOneServiceCanBePushedOnItsOwn(t *testing.T) {
+	t.Parallel()
 	r1, bare1 := pushRepo(t)
 	r2, bare2 := pushRepo(t)
 	f, _, _ := pushFixture(t, []string{"push-branch", "push-branch"}, r1, r2)
@@ -247,6 +251,7 @@ func TestOneServiceCanBePushedOnItsOwn(t *testing.T) {
 }
 
 func TestUncommittedWorkAndMissingSettingsAreFailuresNotSilentOmissions(t *testing.T) {
+	t.Parallel()
 	repo, bare := pushRepo(t)
 	f, _, res := pushFixture(t, []string{"push-branch"}, repo)
 	os.WriteFile(filepath.Join(res.Checkouts[0].Path, "unsaved.txt"), []byte("wip\n"), 0o600)
@@ -271,6 +276,7 @@ func TestUncommittedWorkAndMissingSettingsAreFailuresNotSilentOmissions(t *testi
 }
 
 func TestPushModeNoneReportsAndStillCompletesTheTicket(t *testing.T) {
+	t.Parallel()
 	repo, bare := pushRepo(t)
 	f, _, _ := pushFixture(t, []string{"none"}, repo)
 	got, err := runPush(t, f, "")
@@ -283,6 +289,7 @@ func TestPushModeNoneReportsAndStillCompletesTheTicket(t *testing.T) {
 }
 
 func TestACloneCommitsReachTheRemoteOnlyThroughImportAndPush(t *testing.T) {
+	t.Parallel()
 	repo, bare := pushRepo(t)
 	f, _, res := pushFixture(t, []string{"push-branch"}, repo)
 	tip := testkit.RunGit(t, res.Checkouts[0].Path, "rev-parse", "HEAD")
@@ -298,6 +305,7 @@ func TestACloneCommitsReachTheRemoteOnlyThroughImportAndPush(t *testing.T) {
 }
 
 func TestAPullRequestFailureIsReportedPerService(t *testing.T) {
+	t.Parallel()
 	r1, bare1 := pushRepo(t)
 	r2, bare2 := pushRepo(t)
 	f, gh, _ := pushFixture(t, []string{"pr", "pr"}, r1, r2)
@@ -321,6 +329,7 @@ func TestAPullRequestFailureIsReportedPerService(t *testing.T) {
 }
 
 func TestTheMergeCommitPolicyIsHonoredPerService(t *testing.T) {
+	t.Parallel()
 	repo, bare := pushRepo(t)
 	f, _, _ := pushFixture(t, []string{"merge"}, repo)
 	// main moves on at the remote
@@ -346,6 +355,7 @@ func TestTheMergeCommitPolicyIsHonoredPerService(t *testing.T) {
 }
 
 func TestAPullRequestIsOpenedAsTheTicketsGitHubUser(t *testing.T) {
+	t.Parallel()
 	repo, bare := pushRepo(t)
 	f, gh, res := pushFixture(t, []string{"pr, github_user: me-work"}, repo)
 	gh.Accounts = map[string]string{"me": "tok-personal", "me-work": "tok-work"}
@@ -367,6 +377,7 @@ func writePR(t *testing.T, f *fixture, content string) {
 }
 
 func TestThePRBodyIsTheAgentsDescriptionNeverThePlan(t *testing.T) {
+	t.Parallel()
 	repo, bare := pushRepo(t)
 	f, gh, _ := pushFixture(t, []string{"pr"}, repo)
 	writePR(t, f, git.PRStub([]string{"svc1"})+"\nAdds the feature, tested with the unit suite.\n")
@@ -385,6 +396,7 @@ func TestThePRBodyIsTheAgentsDescriptionNeverThePlan(t *testing.T) {
 }
 
 func TestAPushWithNoDescriptionOrALocalPathInItIsRefusedBeforeAnythingIsPushed(t *testing.T) {
+	t.Parallel()
 	user, _ := os.UserHomeDir()
 	for name, content := range map[string]func(f *fixture) string{
 		"no pr.md":          nil,
@@ -413,6 +425,7 @@ func TestAPushWithNoDescriptionOrALocalPathInItIsRefusedBeforeAnythingIsPushed(t
 }
 
 func TestEachServiceGetsItsOwnSectionOfPRMd(t *testing.T) {
+	t.Parallel()
 	r1, _ := pushRepo(t)
 	r2, _ := pushRepo(t)
 	f, gh, _ := pushFixture(t, []string{"pr", "pr"}, r1, r2)
@@ -433,6 +446,7 @@ func TestEachServiceGetsItsOwnSectionOfPRMd(t *testing.T) {
 }
 
 func TestAStartGivesATicketWithoutPRMdItsStub(t *testing.T) {
+	t.Parallel()
 	repo, _ := pushRepo(t)
 	f := newFixture(t, domain.SandboxContainer)
 	path := f.create("demo", repo)
@@ -451,6 +465,7 @@ func TestAStartGivesATicketWithoutPRMdItsStub(t *testing.T) {
 }
 
 func TestAPushRecordsTheSizeOfTheChangeEvenWithNoBaseNamed(t *testing.T) {
+	t.Parallel()
 	repo, _ := pushRepo(t)
 	f, _, _ := pushFixture(t, []string{"push-branch"}, repo)
 	if got, err := runPush(t, f, ""); err != nil || !got.Done {
@@ -462,6 +477,7 @@ func TestAPushRecordsTheSizeOfTheChangeEvenWithNoBaseNamed(t *testing.T) {
 }
 
 func TestPushRefusesABranchThatWouldConflictWithItsBase(t *testing.T) {
+	t.Parallel()
 	repo, bare := pushRepo(t)
 	f, _, _ := pushFixture(t, []string{"push-branch"}, repo)
 	repo.Commit("feature-1.txt", "someone else's\n", "the same file lands on main")

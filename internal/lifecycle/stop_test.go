@@ -56,6 +56,7 @@ func details(t *testing.T, err error) []string {
 }
 
 func TestStopRemovesCheckoutsAndRecordsIt(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, domain.SandboxContainer)
 	f.create("demo", testkit.NewRepo(t), testkit.NewRepo(t))
 	started := f.mustStart("demo", "")
@@ -89,6 +90,7 @@ func TestStopRemovesCheckoutsAndRecordsIt(t *testing.T) {
 }
 
 func TestStopImportsACloneBeforeDeletingIt(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, domain.SandboxContainer)
 	repo := testkit.NewRepo(t)
 	f.create("demo", repo)
@@ -111,6 +113,7 @@ func TestStopImportsACloneBeforeDeletingIt(t *testing.T) {
 }
 
 func TestStopKeepsAWorktreesBranch(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, domain.SandboxHost)
 	repo := testkit.NewRepo(t)
 	f.create("demo", repo)
@@ -130,6 +133,7 @@ func TestStopKeepsAWorktreesBranch(t *testing.T) {
 }
 
 func TestUncommittedWorkBlocksTheWholeStopAndNamesTheService(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name   string
 		dirty  func(t *testing.T, dir string)
@@ -170,6 +174,7 @@ func TestUncommittedWorkBlocksTheWholeStopAndNamesTheService(t *testing.T) {
 }
 
 func TestForceDiscardsUncommittedWork(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, domain.SandboxContainer)
 	f.create("demo", testkit.NewRepo(t))
 	started := f.mustStart("demo", "")
@@ -185,6 +190,7 @@ func TestForceDiscardsUncommittedWork(t *testing.T) {
 }
 
 func TestAnImportThatFailsBlocksTheStop(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, domain.SandboxContainer)
 	repo := testkit.NewRepo(t)
 	f.create("demo", repo)
@@ -216,6 +222,7 @@ func TestAnImportThatFailsBlocksTheStop(t *testing.T) {
 }
 
 func TestKeepCheckoutsImportsAndStopsButLeavesTheDirectories(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, domain.SandboxContainer)
 	repo := testkit.NewRepo(t)
 	f.create("demo", repo)
@@ -236,6 +243,7 @@ func TestKeepCheckoutsImportsAndStopsButLeavesTheDirectories(t *testing.T) {
 }
 
 func TestStopThenStartKeepsTheWork(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, domain.SandboxContainer)
 	repo := testkit.NewRepo(t)
 	f.create("demo", repo)
@@ -256,6 +264,7 @@ func TestStopThenStartKeepsTheWork(t *testing.T) {
 }
 
 func TestStopToleratesACheckoutDeletedByHand(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, domain.SandboxContainer)
 	f.create("demo", testkit.NewRepo(t))
 	started := f.mustStart("demo", "")
@@ -271,6 +280,7 @@ func TestStopToleratesACheckoutDeletedByHand(t *testing.T) {
 }
 
 func TestStopNeverDeletesAnUnrecognizableDirectory(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, domain.SandboxContainer)
 	f.create("demo", testkit.NewRepo(t))
 	started := f.mustStart("demo", "")
@@ -291,6 +301,7 @@ func TestStopNeverDeletesAnUnrecognizableDirectory(t *testing.T) {
 }
 
 func TestStopErrors(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, domain.SandboxContainer)
 	f.create("fresh", testkit.NewRepo(t)) // created, never started
 	f.create("again", testkit.NewRepo(t))
@@ -319,6 +330,7 @@ func TestStopErrors(t *testing.T) {
 }
 
 func TestAStopThatLeavesSomethingBehindSaysSo(t *testing.T) {
+	t.Parallel()
 	f, dk, _ := agentsFixture(t, nil)
 	f.create("demo", testkit.NewRepo(t))
 	f.mustStart("demo", domain.SandboxContainer)
@@ -336,6 +348,7 @@ func TestAStopThatLeavesSomethingBehindSaysSo(t *testing.T) {
 }
 
 func TestDiscardThrowsTheWorkAwayInsteadOfImportingIt(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, domain.SandboxContainer)
 	repo := testkit.NewRepo(t)
 	f.create("demo", repo)
@@ -367,6 +380,7 @@ func TestDiscardThrowsTheWorkAwayInsteadOfImportingIt(t *testing.T) {
 }
 
 func TestDiscardNeverDeletesTheBranchTheMainRepositoryHasCheckedOut(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, domain.SandboxContainer)
 	repo := testkit.NewRepo(t)
 	f.create("demo", repo)

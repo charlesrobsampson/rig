@@ -23,6 +23,7 @@ import (
 // container's process.
 type FakeDocker struct {
 	mu       sync.Mutex
+	follows  int // follow-mode Logs streams attached
 	down     error
 	nets     map[string]*fakeNet // by id
 	kept     map[string]bool     // container names whose removal leaves them (Keep)
@@ -753,6 +754,14 @@ func (f *FakeDocker) Exec(ctx context.Context, nameOrID string, spec docker.Exec
 	return fn(id, spec)
 }
 
+// Follows is how many follow-mode Logs streams have been attached; a line printed once it has
+// reached the number of containers is delivered live, not as history.
+func (f *FakeDocker) Follows() int {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.follows
+}
+
 func (f *FakeDocker) Logs(ctx context.Context, nameOrID string, opts docker.LogOptions) (io.ReadCloser, error) {
 	unlock, err := f.begin(ctx)
 	if err != nil {
@@ -768,6 +777,9 @@ func (f *FakeDocker) Logs(ctx context.Context, nameOrID string, opts docker.LogO
 		lines = lines[len(lines)-opts.Tail:]
 	}
 	sent := len(c.logs)
+	if opts.Follow {
+		f.follows++
+	}
 	unlock()
 
 	if !opts.Follow {

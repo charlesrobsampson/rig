@@ -58,6 +58,7 @@ func statusOf(res api.GateListResult, gate domain.Gate, service string) *api.Gat
 }
 
 func TestGatesListsWhatEachServiceRequires(t *testing.T) {
+	t.Parallel()
 	f := newFixtureWithGates(t, domain.SandboxContainer, strict)
 	twoServiceTicket(t, f, "demo")
 
@@ -79,6 +80,7 @@ func TestGatesListsWhatEachServiceRequires(t *testing.T) {
 }
 
 func TestApprovingOneServiceLeavesTheOtherPending(t *testing.T) {
+	t.Parallel()
 	f := newFixtureWithGates(t, domain.SandboxContainer, strict)
 	dir := twoServiceTicket(t, f, "demo")
 	f.events()
@@ -107,6 +109,7 @@ func TestApprovingOneServiceLeavesTheOtherPending(t *testing.T) {
 }
 
 func TestApprovingWithoutAServiceCoversThemAll(t *testing.T) {
+	t.Parallel()
 	f := newFixtureWithGates(t, domain.SandboxContainer, strict)
 	twoServiceTicket(t, f, "demo")
 	res := f.mustApprove("demo", domain.GatePlanApproval, "")
@@ -121,6 +124,7 @@ func TestApprovingWithoutAServiceCoversThemAll(t *testing.T) {
 }
 
 func TestAServiceWithNoGatesNeedsNothing(t *testing.T) {
+	t.Parallel()
 	f := newFixtureWithGates(t, domain.SandboxContainer, strict)
 	a, b := testkit.NewRepo(t), testkit.NewRepo(t)
 	dir := f.create("mixed", a, b)
@@ -141,6 +145,7 @@ func TestAServiceWithNoGatesNeedsNothing(t *testing.T) {
 }
 
 func TestApprovalMistakesAreRefused(t *testing.T) {
+	t.Parallel()
 	f := newFixtureWithGates(t, domain.SandboxContainer, strict)
 	twoServiceTicket(t, f, "demo")
 	tests := []struct {
@@ -170,6 +175,7 @@ func TestApprovalMistakesAreRefused(t *testing.T) {
 }
 
 func TestApprovingTwiceChangesNothing(t *testing.T) {
+	t.Parallel()
 	f := newFixtureWithGates(t, domain.SandboxContainer, strict)
 	dir := twoServiceTicket(t, f, "demo")
 	f.mustApprove("demo", domain.GatePlanApproval, "")
@@ -187,6 +193,7 @@ func TestApprovingTwiceChangesNothing(t *testing.T) {
 }
 
 func TestApprovalsSurviveARestart(t *testing.T) {
+	t.Parallel()
 	f := newFixtureWithGates(t, domain.SandboxContainer, strict)
 	twoServiceTicket(t, f, "demo")
 	f.mustApprove("demo", domain.GatePlanApproval, "svc2")
@@ -207,6 +214,7 @@ func TestApprovalsSurviveARestart(t *testing.T) {
 }
 
 func TestGateErrors(t *testing.T) {
+	t.Parallel()
 	f := newFixtureWithGates(t, domain.SandboxContainer, strict)
 	dir := twoServiceTicket(t, f, "demo")
 	if err := f.states.Update(filepath.Join(dir, "state.json"), func(s *state.State) error { s.Phase = domain.PhaseDone; return nil }); err != nil {

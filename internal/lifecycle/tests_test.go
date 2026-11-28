@@ -20,6 +20,7 @@ func writeManualTests(t *testing.T, f *fixture, doc string) {
 }
 
 func TestRenderTestsFillsLiveAddressesAndStepProgress(t *testing.T) {
+	t.Parallel()
 	f, dk := logsFixture(t, nil)
 	_ = dk
 	started := f.state("demo").Services["svc1"].HostPort
@@ -49,6 +50,7 @@ func TestRenderTestsFillsLiveAddressesAndStepProgress(t *testing.T) {
 }
 
 func TestRenderTestsOfAStoppedTicketExplainsWhichServiceIsDown(t *testing.T) {
+	t.Parallel()
 	f, _ := logsFixture(t, nil)
 	f.mustStop("demo", false, false)
 	writeManualTests(t, f, "### health: up?\ncurl {{svc1.url}}/healthz\n")
@@ -64,6 +66,7 @@ func TestRenderTestsOfAStoppedTicketExplainsWhichServiceIsDown(t *testing.T) {
 }
 
 func TestRenderTestsListsEveryProblemAndHandlesAMissingFile(t *testing.T) {
+	t.Parallel()
 	f, _ := logsFixture(t, nil)
 	writeManualTests(t, f, "### a: x\n{{nope.url}} {{svc1.bogus}}\n### Bad: y\n")
 	_, err := f.lc.RenderTests(ctx, api.TestsRenderParams{Ticket: "demo"})
@@ -87,6 +90,7 @@ func TestRenderTestsListsEveryProblemAndHandlesAMissingFile(t *testing.T) {
 }
 
 func TestRenderTestsWithoutAnyPlaceholderPassesThrough(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, domain.SandboxContainer)
 	f.create("demo", testkit.NewRepo(t))
 	writeManualTests(t, f, "### manual: do it by hand\n\nLook at the screen. Use {braces} freely.\n")

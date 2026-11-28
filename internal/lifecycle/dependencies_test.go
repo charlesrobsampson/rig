@@ -21,6 +21,7 @@ func addDeps(t *testing.T, path, doc string) {
 }
 
 func TestDependenciesStartBeforeServicesAndAreReachableByName(t *testing.T) {
+	t.Parallel()
 	f, dk, _ := serviceFixture(t, nil)
 	dk.AddImage("postgres:16")
 	repo := testkit.NewRepo(t)
@@ -52,6 +53,7 @@ func TestDependenciesStartBeforeServicesAndAreReachableByName(t *testing.T) {
 }
 
 func TestADependencysEnvIsNotLeakedToOtherContainers(t *testing.T) {
+	t.Parallel()
 	f, dk, _ := serviceFixture(t, nil)
 	dk.AddImage("postgres:16")
 	repo := testkit.NewRepo(t)
@@ -71,6 +73,7 @@ func TestADependencysEnvIsNotLeakedToOtherContainers(t *testing.T) {
 }
 
 func TestADependencyThatCannotStartAbortsTheStartAndCleansUp(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name   string
 		setup  func(dk *testkit.FakeDocker)
@@ -119,6 +122,7 @@ func TestADependencyThatCannotStartAbortsTheStartAndCleansUp(t *testing.T) {
 }
 
 func TestAnUnhealthyDependencyIsAnError(t *testing.T) {
+	t.Parallel()
 	f, dk, _ := serviceFixture(t, nil)
 	dk.AddImage("postgres:16")
 	repo := testkit.NewRepo(t)
@@ -134,6 +138,7 @@ func TestAnUnhealthyDependencyIsAnError(t *testing.T) {
 }
 
 func TestStartingAgainKeepsRunningDependencies(t *testing.T) {
+	t.Parallel()
 	f, dk, _ := serviceFixture(t, nil)
 	dk.AddImage("postgres:16")
 	repo := testkit.NewRepo(t)
@@ -152,6 +157,7 @@ func TestStartingAgainKeepsRunningDependencies(t *testing.T) {
 }
 
 func TestStopRemovesDependenciesBeforeTheNetwork(t *testing.T) {
+	t.Parallel()
 	f, dk, _ := serviceFixture(t, nil)
 	dk.AddImage("postgres:16")
 	repo := testkit.NewRepo(t)
