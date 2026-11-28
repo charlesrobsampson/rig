@@ -35,12 +35,22 @@ type stopTarget struct {
 // error lists what failed and what remains; the checkouts are kept, since a container
 // that could not be stopped may still be using them. Running stop again retries. A
 // ticket that is already stopped is a no-op.
-func (m *Manager) Stop(ctx context.Context, p api.TicketStopParams) (api.TicketStopResult, error) {
+func (m *Manager) Stop(ctx context.Context, p api.TicketStopParams) (result api.TicketStopResult, err error) {
 	l, unlock, err := m.begin(p.ID)
 	if err != nil {
 		return api.TicketStopResult{}, err
 	}
 	defer unlock()
+	// A discarded ticket's directory is archived once everything of it is gone, so the
+	// id can be used again; it runs before the unlock.
+	defer func() {
+		if err != nil || !p.Discard {
+			return
+		}
+		if aerr := m.archive(p.ID); aerr != nil {
+			result, err = api.TicketStopResult{}, &api.Error{Code: api.CodeInternal, Message: fmt.Sprintf("ticket %q was discarded but its directory could not be archived: %v; stop it again with discard to retry", p.ID, aerr)}
+		}
+	}()
 	t, st, statePath := l.ticket, l.state, l.statePath
 	if p.Discard && p.KeepCheckouts {
 		return api.TicketStopResult{}, invalid("discard removes the checkouts; it cannot keep them")
@@ -107,7 +117,7 @@ func (m *Manager) Stop(ctx context.Context, p api.TicketStopParams) (api.TicketS
 		}
 	}
 
-	result := api.TicketStopResult{Resources: removed}
+	result = api.TicketStopResult{Resources: removed}
 	var checkoutFailures []string
 	removedCheckout := map[string]bool{}
 	for _, tg := range targets {
@@ -245,4 +255,22 @@ func (m *Manager) recordStopped(path string, targets []stopTarget, removed map[s
 		return nil, &api.Error{Code: api.CodeInternal, Message: fmt.Sprintf("record stop: %v", err)}
 	}
 	return changed, nil
+}
+
+// archive renames the ticket's directory to <id>.discarded-<UTC time>, with -2, -3...
+// added when that name is taken, and so frees the id. A dot is not valid in a ticket
+// id, so nothing reads the archive as a ticket.
+func (m *Manager) archive(id string) error {
+	from := filepath.Join(m.opts.Dir, id)
+	base := from + domain.DiscardedMarker + m.opts.Clock.Now().UTC().Format("20060102T150405Z")
+	for n := 1; ; n++ {
+		to := base
+		if n > 1 {
+			to = fmt.Sprintf("%s-%d", base, n)
+		}
+		if _, err := os.Lstat(to); err == nil {
+			continue
+		}
+		return os.Rename(from, to)
+	}
 }

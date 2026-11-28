@@ -11,6 +11,7 @@ import (
 	"github.com/charlesrobsampson/rig/internal/docker"
 	"github.com/charlesrobsampson/rig/internal/domain"
 	"github.com/charlesrobsampson/rig/internal/git"
+	"github.com/charlesrobsampson/rig/internal/registry"
 	"github.com/charlesrobsampson/rig/internal/testkit"
 )
 
@@ -376,5 +377,76 @@ func TestDiscardNeverDeletesTheBranchTheMainRepositoryHasCheckedOut(t *testing.T
 	res, err := f.lc.Stop(ctx, api.TicketStopParams{ID: "demo", Discard: true})
 	if err != nil || res.Services[0].BranchDeleted || branchTip(repo, "rig/demo/svc1") == "" {
 		t.Errorf("stop = %+v, %v; the checked-out branch must stay", res.Services, err)
+	}
+}
+
+func TestDiscardArchivesTheTicketDirectoryAndFreesTheID(t *testing.T) {
+	f := newFixture(t, domain.SandboxContainer)
+	repo := testkit.NewRepo(t)
+	f.create("demo", repo)
+	f.mustStart("demo", "")
+	if _, err := f.lc.Stop(ctx, api.TicketStopParams{ID: "demo", Discard: true}); err != nil {
+		t.Fatal(err)
+	}
+	archive := filepath.Join(f.dir, "demo"+domain.DiscardedMarker+epoch.UTC().Format("20060102T150405Z"))
+	if !exists(filepath.Join(archive, "state.json")) || !exists(filepath.Join(archive, "ticket.yaml")) {
+		t.Fatalf("the old record is not archived at %s", archive)
+	}
+	if exists(filepath.Join(f.dir, "demo")) {
+		t.Fatal("the ticket directory is still there")
+	}
+	if _, err := f.lc.Stop(ctx, api.TicketStopParams{ID: "demo"}); err == nil {
+		t.Error("the discarded ticket still answers to its id")
+	}
+	// The id can be created, started and discarded again; the second archive does not clash.
+	f.create("demo", repo)
+	f.mustStart("demo", "")
+	if _, err := f.lc.Stop(ctx, api.TicketStopParams{ID: "demo", Discard: true}); err != nil {
+		t.Fatal(err)
+	}
+	if !exists(archive + "-2") {
+		t.Error("the second archive at the same time did not get a -2 suffix")
+	}
+}
+
+func TestAStopWithoutDiscardKeepsTheDirectory(t *testing.T) {
+	f := newFixture(t, domain.SandboxContainer)
+	f.create("demo", testkit.NewRepo(t))
+	f.mustStart("demo", "")
+	f.mustStop("demo", false, false)
+	if !exists(filepath.Join(f.dir, "demo", "state.json")) {
+		t.Error("a plain stop archived the ticket")
+	}
+	entries, _ := os.ReadDir(f.dir)
+	for _, e := range entries {
+		if strings.Contains(e.Name(), domain.DiscardedMarker) {
+			t.Errorf("unexpected archive %s", e.Name())
+		}
+	}
+}
+
+func TestDiscardOfAnAlreadyStoppedTicketStillArchives(t *testing.T) {
+	f := newFixture(t, domain.SandboxContainer)
+	f.create("demo", testkit.NewRepo(t))
+	f.mustStart("demo", "")
+	f.mustStop("demo", false, false)
+	if _, err := f.lc.Stop(ctx, api.TicketStopParams{ID: "demo", Discard: true}); err != nil {
+		t.Fatal(err)
+	}
+	if exists(filepath.Join(f.dir, "demo")) {
+		t.Error("the stopped ticket was not archived by a discard")
+	}
+}
+
+func TestListingAndScansIgnoreArchives(t *testing.T) {
+	f := newFixture(t, domain.SandboxContainer)
+	f.create("demo", testkit.NewRepo(t))
+	f.mustStart("demo", "")
+	if _, err := f.lc.Stop(ctx, api.TicketStopParams{ID: "demo", Discard: true}); err != nil {
+		t.Fatal(err)
+	}
+	list, err := registry.New(f.dir, f.states).List()
+	if err != nil || len(list) != 0 {
+		t.Fatalf("list = %v, %v; an archive must not be a ticket", list, err)
 	}
 }

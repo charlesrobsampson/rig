@@ -48,3 +48,13 @@ func CheckUniqueNames(services []Service, deps []Dependency) error {
 	}
 	return nil
 }
+
+// DiscardedMarker joins a ticket id and the time in the name its directory gets when
+// the ticket is discarded: <id>.discarded-<time>.
+const DiscardedMarker = ".discarded-"
+
+// IsTicketDir says whether a name in the tickets directory is a ticket's directory: it
+// is a valid ticket id. Archives of discarded tickets and hidden entries are not.
+func IsTicketDir(name string) bool {
+	return ValidateTicketID(name) == nil
+}

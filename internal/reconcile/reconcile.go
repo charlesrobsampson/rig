@@ -414,7 +414,7 @@ func (r *Reconciler) readTickets() map[string]facts {
 		return out
 	}
 	for _, e := range entries {
-		if !e.IsDir() || strings.HasPrefix(e.Name(), ".") {
+		if !e.IsDir() || !domain.IsTicketDir(e.Name()) {
 			continue
 		}
 		dir := filepath.Join(r.o.Dir, e.Name())

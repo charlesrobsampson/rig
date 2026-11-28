@@ -156,7 +156,7 @@ func (r *Registry) List() ([]api.TicketSummary, error) {
 	}
 	tickets := []api.TicketSummary{}
 	for _, e := range entries {
-		if e.IsDir() && !strings.HasPrefix(e.Name(), ".") {
+		if e.IsDir() && domain.IsTicketDir(e.Name()) {
 			tickets = append(tickets, r.load(e.Name()).Summary)
 		}
 	}

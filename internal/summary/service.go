@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"github.com/charlesrobsampson/rig/internal/domain"
 	"io"
 	"log/slog"
 	"os"
@@ -186,7 +187,7 @@ func (s *Service) Poll(ctx context.Context) {
 		if ctx.Err() != nil {
 			return
 		}
-		if e.IsDir() && !strings.HasPrefix(e.Name(), ".") {
+		if e.IsDir() && domain.IsTicketDir(e.Name()) {
 			if _, err := os.Stat(filepath.Join(s.o.Dir, e.Name(), "ticket.yaml")); err == nil {
 				s.update(ctx, e.Name())
 			}
