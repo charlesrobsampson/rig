@@ -235,3 +235,21 @@ func TestARejectedRecordOfAnotherKindLeavesTheQuestionAlone(t *testing.T) {
 		t.Errorf("summary = rejected %+v question %+v", s.Rejected, s.Question)
 	}
 }
+
+func TestARejectedRecordFromTheReviewerShowsAndClearsButIsNeverAQuestion(t *testing.T) {
+	f := newFixture(t, domain.SandboxHost)
+	f.create("demo", testkit.NewRepo(t))
+	if err := f.lc.RejectRecord("demo", domain.ReviewerService, "question", "cut off", `{"kind":"question","text":"x`); err != nil {
+		t.Fatal(err)
+	}
+	s := f.summary("demo")
+	if s.Rejected == nil || s.Rejected.Service != domain.ReviewerService || s.Question != nil {
+		t.Fatalf("rejected %+v question %+v", s.Rejected, s.Question)
+	}
+	if err := f.lc.RecordAccepted("demo", domain.ReviewerService); err != nil {
+		t.Fatal(err)
+	}
+	if f.summary("demo").Rejected != nil {
+		t.Error("a valid reviewer record left the rejection")
+	}
+}

@@ -47,14 +47,16 @@ func (m *Manager) RejectRecord(id, service, kind, why, raw string) error {
 		return err
 	}
 	defer unlock()
-	if !hasService(l.ticket, service) {
+	checker := service == domain.ReviewerService || service == domain.TesterService
+	if !checker && !hasService(l.ticket, service) {
 		return nil
 	}
 	at := m.opts.Clock.Now().UTC()
 	asked := false
 	err = m.opts.States.Update(l.statePath, func(s *state.State) error {
 		s.Rejected = &state.Rejected{Service: service, Kind: kind, Why: why, At: at}
-		if kind == "question" && strings.TrimSpace(raw) != "" {
+		// A checker's question is not a person's to answer by message.
+		if kind == "question" && !checker && strings.TrimSpace(raw) != "" {
 			s.Question = &state.Question{Service: service, Text: raw, At: at}
 			asked = true
 		}
