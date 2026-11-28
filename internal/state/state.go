@@ -30,6 +30,9 @@ type State struct {
 	// Question is an agent's open question to a person; a person's message to that
 	// service answers it.
 	Question *Question `json:"question,omitempty"`
+	// Rejected is the last journal record rig refused, until a later valid record from
+	// the same agent.
+	Rejected *Rejected `json:"rejected,omitempty"`
 	// Review is the ticket's review loop, when its ticket.yaml has a review.
 	Review *Review `json:"review,omitempty"`
 	// SyncReturn is the phase a sync moved a reviewed ticket back from; when a round
@@ -53,6 +56,14 @@ type Approval struct {
 type Question struct {
 	Service string    `json:"service"`
 	Text    string    `json:"text"`
+	At      time.Time `json:"at"`
+}
+
+// Rejected is a journal record rig refused: who wrote it, its kind when known, why.
+type Rejected struct {
+	Service string    `json:"service"`
+	Kind    string    `json:"kind,omitempty"`
+	Why     string    `json:"why"`
 	At      time.Time `json:"at"`
 }
 

@@ -193,3 +193,69 @@ func TestAnAnswerThatCannotBeRecordedIsReturned(t *testing.T) {
 		t.Error("an unknown ticket was silently ignored")
 	}
 }
+
+func TestARejectedRecordShowsOnTheTicketAndARejectedQuestionIsTheQuestionUntilAValidOneFollows(t *testing.T) {
+	f := newFixture(t, domain.SandboxHost)
+	f.create("demo", testkit.NewRepo(t), testkit.NewRepo(t))
+	raw := `{"kind":"question","text":"Keep the old fla`
+
+	if err := f.lc.RejectRecord("demo", "svc1", "question", "record is not a JSON object with a kind", raw); err != nil {
+		t.Fatal(err)
+	}
+	s := f.summary("demo")
+	if s.Rejected == nil || s.Rejected.Service != "svc1" || s.Rejected.Kind != "question" || s.Rejected.Why == "" || s.Rejected.At.IsZero() {
+		t.Fatalf("rejected = %+v", s.Rejected)
+	}
+	if q := s.Question; q == nil || q.Service != "svc1" || q.Text != raw {
+		t.Fatalf("question = %+v; a person must see the raw text as the question", q)
+	}
+
+	if err := f.lc.RecordAccepted("demo", "svc2"); err != nil { // another agent's record
+		t.Fatal(err)
+	}
+	if f.summary("demo").Rejected == nil {
+		t.Fatal("another agent's valid record cleared the rejection")
+	}
+	if err := f.lc.AskQuestion("demo", "svc1", "Keep the old flag?"); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.lc.RecordAccepted("demo", "svc1"); err != nil {
+		t.Fatal(err)
+	}
+	s = f.summary("demo")
+	if s.Rejected != nil {
+		t.Errorf("a resent valid record left %+v", s.Rejected)
+	}
+	if s.Question == nil || s.Question.Text != "Keep the old flag?" {
+		t.Errorf("question = %+v; the resent one replaces the raw one", s.Question)
+	}
+}
+
+func TestARejectedRecordOfAnotherKindLeavesTheQuestionAlone(t *testing.T) {
+	f := newFixture(t, domain.SandboxHost)
+	f.create("demo", testkit.NewRepo(t))
+	if err := f.lc.RejectRecord("demo", "svc1", "note", "bad data", `{"kind":"note","data":[1]}`); err != nil {
+		t.Fatal(err)
+	}
+	if s := f.summary("demo"); s.Rejected == nil || s.Question != nil {
+		t.Errorf("summary = rejected %+v question %+v", s.Rejected, s.Question)
+	}
+}
+
+func TestARejectedRecordFromTheReviewerShowsAndClearsButIsNeverAQuestion(t *testing.T) {
+	f := newFixture(t, domain.SandboxHost)
+	f.create("demo", testkit.NewRepo(t))
+	if err := f.lc.RejectRecord("demo", domain.ReviewerService, "question", "cut off", `{"kind":"question","text":"x`); err != nil {
+		t.Fatal(err)
+	}
+	s := f.summary("demo")
+	if s.Rejected == nil || s.Rejected.Service != domain.ReviewerService || s.Question != nil {
+		t.Fatalf("rejected %+v question %+v", s.Rejected, s.Question)
+	}
+	if err := f.lc.RecordAccepted("demo", domain.ReviewerService); err != nil {
+		t.Fatal(err)
+	}
+	if f.summary("demo").Rejected != nil {
+		t.Error("a valid reviewer record left the rejection")
+	}
+}

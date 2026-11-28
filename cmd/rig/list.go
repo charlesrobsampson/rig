@@ -216,6 +216,9 @@ func phaseCell(t api.TicketSummary, overlaps []string) string {
 	if r := t.PhaseRequest; r != nil {
 		notes = append(notes, fmt.Sprintf("%s asks for %s", r.Service, r.To))
 	}
+	if t.Rejected != nil {
+		notes = append(notes, "rejected record")
+	}
 	if r := t.Review; r != nil {
 		if r.Status == domain.ReviewAwaitingReady {
 			notes = append(notes, fmt.Sprintf("review waits for ready r%d", r.Round))

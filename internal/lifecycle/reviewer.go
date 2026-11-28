@@ -114,7 +114,9 @@ func (m *Manager) ReviewRecord(ticket, service, kind, text string, data json.Raw
 	target, _, ok := reviewers(l.ticket)
 	if !ok {
 		if kind == ReviewReadyKind {
-			return errors.New("this ticket has no reviewer; ask for the next phase instead")
+			err := errors.New("this ticket has no reviewer; ask for the next phase instead")
+			m.deliver(ticket, service, "Your review.ready was not taken: "+err.Error())
+			return err
 		}
 		return nil
 	}

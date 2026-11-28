@@ -126,8 +126,8 @@ func TestAHugeBadLineIsQuotedOnlyInPart(t *testing.T) {
 	appendTo(t, f.eventsFile("demo", "api"), "{"+strings.Repeat("x", journal.MaxLineBytes)+"\n")
 	f.poll()
 	got := f.journal("demo")
-	if len(got) != 1 || len(got[0].Data) > 1024 {
-		t.Errorf("journal = %d records, data %d bytes; a rejection quotes at most a short prefix", len(got), len(got[0].Data))
+	if len(got) != 1 || len(got[0].Data) > 2100 {
+		t.Errorf("journal = %d records, data %d bytes; a rejection quotes at most 2,000 bytes of it", len(got), len(got[0].Data))
 	}
 }
 
@@ -249,22 +249,24 @@ func TestTheJournalIsListedAcrossTicketsOrFiltered(t *testing.T) {
 	}
 }
 
-func TestARejectedCheckerRecordIsToldToThatCheckerAndNotTheCoder(t *testing.T) {
+func (f *fixture) withHooks(o supervisor.Options) {
+	o.Dir, o.States, o.Backend, o.Bus, o.Clock = f.dir, f.states, f.term, f.bus, f.clock
+	o.Interval, o.HookTTL, o.MaxBackoff = time.Second, time.Minute, 8*time.Second
+	f.sup = supervisor.New(o)
+}
+
+func TestARejectedRecordIsToldToEveryAgentThatWroteIt(t *testing.T) {
 	f := newFixture(t)
 	type told struct{ service, text string }
 	var got []told
-	f.sup = supervisor.New(supervisor.Options{
-		Dir: f.dir, States: f.states, Backend: f.term, Bus: f.bus, Clock: f.clock,
-		Interval: time.Second, HookTTL: time.Minute, MaxBackoff: 8 * time.Second,
-		Tell: func(ticket, service, text string) { got = append(got, told{service, text}) },
-	})
+	f.withHooks(supervisor.Options{Tell: func(ticket, service, text string) { got = append(got, told{service, text}) }})
 	for _, svc := range []string{"api", "review", "tester"} {
 		f.launch("demo", svc)
 		appendTo(t, f.eventsFile("demo", svc), "{broken "+svc+"\n")
 	}
 	f.poll()
-	if len(got) != 2 || got[0].service == "api" || got[1].service == "api" {
-		t.Fatalf("told %+v; want the reviewer and the tester only", got)
+	if len(got) != 3 {
+		t.Fatalf("told %+v; want the coder, the reviewer and the tester", got)
 	}
 	for _, g := range got {
 		for _, want := range []string{"rejected", "{broken " + g.service, "quoted heredoc", "rig agent-event --file"} {
@@ -272,6 +274,58 @@ func TestARejectedCheckerRecordIsToldToThatCheckerAndNotTheCoder(t *testing.T) {
 				t.Errorf("%s was told %q; want %q in it", g.service, g.text, want)
 			}
 		}
+	}
+}
+
+func TestACoderReviewReadyRejectionIsNotToldTwice(t *testing.T) {
+	f := newFixture(t)
+	var told []string
+	f.withHooks(supervisor.Options{
+		Tell:   func(ticket, service, text string) { told = append(told, service) },
+		Review: func(ticket, service, kind, text string, data json.RawMessage) error { return errors.New("stopped") },
+	})
+	f.launch("demo", "api")
+	appendTo(t, f.eventsFile("demo", "api"), `{"kind":"review.ready","text":"x"}`+"\n")
+	f.poll()
+	if len(told) != 0 {
+		t.Errorf("told %v; the review loop explains a refused review.ready itself", told)
+	}
+	if k := kinds(f.journal("demo")); k != "review.ready,record.rejected" {
+		t.Errorf("journal = %s", k)
+	}
+}
+
+func TestACutOffQuestionIsKeptWhole2000AndHandedToTheTicket(t *testing.T) {
+	f := newFixture(t)
+	type rej struct{ service, kind, why, raw string }
+	var got []rej
+	var accepted []string
+	f.withHooks(supervisor.Options{
+		Rejected: func(ticket, service, kind, why, raw string) { got = append(got, rej{service, kind, why, raw}) },
+		Accepted: func(ticket, service string) { accepted = append(accepted, service) },
+		Question: func(ticket, service, text string) error { return nil },
+	})
+	f.launch("demo", "api")
+	long := `{"kind":"question","text":"` + strings.Repeat("y", 5000)
+	appendTo(t, f.eventsFile("demo", "api"), long+"\n")
+	f.poll()
+	if len(got) != 1 || got[0].service != "api" || got[0].kind != "question" || len(got[0].raw) != 2000 || !strings.HasPrefix(long, got[0].raw) {
+		t.Fatalf("rejected hook = %d calls, %+v", len(got), got)
+	}
+	recs := f.journal("demo")
+	var d struct {
+		Line string `json:"line"`
+	}
+	if err := json.Unmarshal(recs[0].Data, &d); err != nil || len(d.Line) != 2000 {
+		t.Errorf("journal keeps %d bytes (%v); want 2000", len(d.Line), err)
+	}
+	if len(accepted) != 0 {
+		t.Errorf("accepted = %v before a valid record", accepted)
+	}
+	appendTo(t, f.eventsFile("demo", "api"), `{"kind":"question","text":"short"}`+"\n")
+	f.poll()
+	if len(accepted) != 1 || accepted[0] != "api" {
+		t.Errorf("accepted = %v; a valid resent question clears the rejection", accepted)
 	}
 }
 

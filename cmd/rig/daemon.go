@@ -247,6 +247,16 @@ func (a *app) runDaemon(cmd *cobra.Command, _ []string) error {
 		Review: func(ticket, service, kind, text string, data json.RawMessage) error {
 			return lc.ReviewRecord(ticket, service, kind, text, data)
 		},
+		Rejected: func(ticket, service, kind, why, raw string) {
+			if err := lc.RejectRecord(ticket, service, kind, why, raw); err != nil {
+				logger.Warn("note a rejected record", "ticket", ticket, "service", service, "err", err)
+			}
+		},
+		Accepted: func(ticket, service string) {
+			if err := lc.RecordAccepted(ticket, service); err != nil {
+				logger.Warn("clear a rejected record", "ticket", ticket, "service", service, "err", err)
+			}
+		},
 		Tell: func(ticket, service, text string) { phaseNotifier.Deliver(ticket, service, text) }})
 	injector := inject.New(inject.Options{Dir: g.TicketsDir(), States: states, Backend: backend, Readiness: sup, Clock: clk, Timeline: tl,
 		Answered: func(ticket, service string) {
