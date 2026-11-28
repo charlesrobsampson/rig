@@ -15,7 +15,6 @@ import (
 	"github.com/charlesrobsampson/rig/internal/egress"
 )
 
-
 const proxyPort = 3128
 
 // egressAllowlist is every host the ticket's containers may reach through the proxy:

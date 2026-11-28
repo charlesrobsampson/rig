@@ -12,7 +12,6 @@ import (
 	"github.com/charlesrobsampson/rig/internal/state"
 )
 
-
 // startDependencies runs the ticket's sidecars (a database, a queue) on its network
 // before any service, and waits for each to be up. A dependency that cannot start
 // aborts the start: the dependencies this call created are removed and the error says

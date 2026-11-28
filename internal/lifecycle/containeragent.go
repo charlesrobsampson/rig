@@ -165,8 +165,8 @@ func (m *Manager) prepareContainerAgent(ctx context.Context, l loaded, svc domai
 }
 
 // agentContainer returns the id of the agent's running container: an existing one is
-// kept (found by its labels, whatever its name), a stopped one is replaced (its image or mounts may have changed), and so is a
-// running one made without the init or with another process limit than the spec asks
+// kept (found by its labels, whatever its name), a stopped one is replaced (its image
+// or mounts may have changed), and so is a running one made without the init or with another process limit than the spec asks
 // for (a container from before rig reaped processes). The checkout is a host mount, so
 // replacing the container keeps the agent's files.
 func (m *Manager) agentContainer(ctx context.Context, ticket, service string, spec docker.ContainerSpec) (id, name string, err error) {
