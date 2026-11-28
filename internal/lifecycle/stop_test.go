@@ -520,3 +520,22 @@ func TestDiscardWhoseRenameFailsKeepsTheTicketAndARetryCompletes(t *testing.T) {
 		t.Errorf("the retry did not archive: %+v", res)
 	}
 }
+
+func TestDiscardOfATicketThatWasNeverStartedArchivesItAndFreesTheID(t *testing.T) {
+	f := newFixture(t, domain.SandboxContainer)
+	repo := testkit.NewRepo(t)
+	f.create("demo", repo)
+	// A plain stop still has nothing to do, and says so.
+	if _, err := f.stop("demo", false, false); err == nil || !strings.Contains(err.Error(), "nothing to stop") {
+		t.Fatalf("plain stop of a never started ticket: %v", err)
+	}
+	res, err := f.lc.Stop(ctx, api.TicketStopParams{ID: "demo", Discard: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !exists(filepath.Join(res.Archive, "ticket.yaml")) || exists(filepath.Join(f.dir, "demo")) {
+		t.Fatalf("the never started ticket was not archived: %+v", res)
+	}
+	f.create("demo", repo) // the id is free again
+	f.mustStart("demo", "")
+}

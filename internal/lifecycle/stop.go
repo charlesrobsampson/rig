@@ -69,7 +69,11 @@ func (m *Manager) Stop(ctx context.Context, p api.TicketStopParams) (result api.
 			}
 			return api.TicketStopResult{Summary: res.Summary}, nil
 		}
-		return api.TicketStopResult{}, &api.Error{Code: api.CodeConflict, Message: fmt.Sprintf("ticket %q has nothing to stop (no checkouts)", p.ID)}
+		if !p.Discard {
+			return api.TicketStopResult{}, &api.Error{Code: api.CodeConflict, Message: fmt.Sprintf("ticket %q has nothing to stop (no checkouts)", p.ID)}
+		}
+		// A discard goes on: a ticket whose start failed (or never ran) may still have
+		// containers or a network to remove, and its directory is archived either way.
 	}
 	if len(unrecognized) > 0 {
 		// Not a checkout rig made: never delete it, whatever force says.
