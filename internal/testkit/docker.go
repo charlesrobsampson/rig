@@ -43,6 +43,7 @@ type FakeDocker struct {
 	buildHook    func(docker.BuildSpec) error
 	buildLog     []docker.BuildSpec
 	idOnly       bool
+	now          time.Time
 	stats        map[string]docker.ContainerStats
 }
 
@@ -276,6 +277,21 @@ func (f *FakeDocker) byRef(ref string) *fakeCtr {
 		return f.ctrs[ref]
 	}
 	return f.find(ref)
+}
+
+// SetTime sets what Time reports; without it the fake has no clock and Time fails.
+func (f *FakeDocker) SetTime(t time.Time) { f.mu.Lock(); f.now = t; f.mu.Unlock() }
+
+func (f *FakeDocker) Time(ctx context.Context) (time.Time, error) {
+	unlock, err := f.begin(ctx)
+	if err != nil {
+		return time.Time{}, err
+	}
+	defer unlock()
+	if f.now.IsZero() {
+		return time.Time{}, fmt.Errorf("%w: the fake has no clock until SetTime", docker.ErrUnavailable)
+	}
+	return f.now, nil
 }
 
 // SetStats sets what ContainerStats reports for a container.

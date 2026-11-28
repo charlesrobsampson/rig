@@ -22,6 +22,9 @@ func Build(ctx context.Context, d docker.Docker, vessel string, tickets []api.Ti
 	if err != nil {
 		return nil, fmt.Errorf("list containers: %w", err)
 	}
+	if dockerNow, err := d.Time(ctx); err == nil { // Started is on Docker's clock, not necessarily ours
+		now = dockerNow
+	}
 	byID := map[string]api.TicketSummary{}
 	for _, t := range tickets {
 		byID[t.ID] = t

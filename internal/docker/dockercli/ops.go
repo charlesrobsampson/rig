@@ -500,6 +500,18 @@ func (c *Client) ContainerPids(ctx context.Context, nameOrID string) (int, error
 	return n, nil
 }
 
+func (c *Client) Time(ctx context.Context) (time.Time, error) {
+	res, err := c.run(ctx, "info", "--format", "{{.SystemTime}}")
+	if err != nil {
+		return time.Time{}, err
+	}
+	t, err := time.Parse(time.RFC3339Nano, strings.TrimSpace(res.Stdout))
+	if err != nil {
+		return time.Time{}, fmt.Errorf("parse docker system time %q: %w", strings.TrimSpace(res.Stdout), err)
+	}
+	return t, nil
+}
+
 func (c *Client) ContainerStats(ctx context.Context, nameOrID string) (docker.ContainerStats, error) {
 	res, err := c.run(ctx, "stats", "--no-stream", "--format", "{{.PIDs}}|{{.MemUsage}}", nameOrID)
 	if err != nil {

@@ -1,6 +1,9 @@
 package dockercli
 
-import "testing"
+import (
+	"testing"
+	"time"
+)
 
 func TestParseStatsReadsPidsAndMemoryInDockersUnits(t *testing.T) {
 	st, err := parseStats("12|150.5MiB / 7.667GiB\n")
@@ -14,5 +17,20 @@ func TestParseStatsReadsPidsAndMemoryInDockersUnits(t *testing.T) {
 		if _, err := parseStats(bad); err == nil {
 			t.Errorf("parseStats(%q) succeeded", bad)
 		}
+	}
+}
+
+func TestParseContainersReadsWhenARunningContainerStarted(t *testing.T) {
+	const doc = `[{"Id":"a","Name":"/x","State":{"Status":"running","StartedAt":"2026-11-28T10:03:04.123456789Z"},"Config":{}},
+	{"Id":"b","Name":"/y","State":{"Status":"created","StartedAt":"0001-01-01T00:00:00Z"},"Config":{}}]`
+	infos, err := parseContainers(doc)
+	if err != nil || len(infos) != 2 {
+		t.Fatal(err, infos)
+	}
+	if want := time.Date(2026, 11, 28, 10, 3, 4, 123456789, time.UTC); !infos[0].Started.Equal(want) {
+		t.Errorf("Started = %v, want %v", infos[0].Started, want)
+	}
+	if !infos[1].Started.IsZero() {
+		t.Errorf("a container that never started has Started = %v", infos[1].Started)
 	}
 }

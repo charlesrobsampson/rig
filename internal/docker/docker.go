@@ -110,6 +110,11 @@ type Docker interface {
 	// (ErrUnavailable).
 	Ping(ctx context.Context) error
 
+	// Time is what time the Docker daemon thinks it is. A container's Started is on
+	// that clock, which on a machine where Docker runs in a VM can be minutes away
+	// from this host's, so how long a container has run is measured against this.
+	Time(ctx context.Context) (time.Time, error)
+
 	// Networks are referred to by name or id.
 	CreateNetwork(ctx context.Context, spec NetworkSpec) (NetworkInfo, error)
 	InspectNetwork(ctx context.Context, nameOrID string) (NetworkInfo, error)

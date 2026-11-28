@@ -262,6 +262,9 @@ func Run(t *testing.T, newSubject func(t *testing.T) Subject) {
 			if n, err := e.Docker.ContainerPids(ctx, c.ID); err != nil || n < 1 {
 				t.Errorf("ContainerPids = %d, %v; want at least 1", n, err)
 			}
+			if now, err := e.Docker.Time(ctx); err != nil && e.RunsProcesses || err == nil && time.Since(now).Abs() > time.Hour {
+				t.Errorf("Time = %v, %v; want the daemon's clock", now, err)
+			}
 			if st, err := e.Docker.ContainerStats(ctx, c.ID); err != nil || st.Pids < 1 || st.MemBytes <= 0 && e.RunsProcesses {
 				t.Errorf("ContainerStats = %+v, %v; want at least 1 pid and some memory in use", st, err)
 			}

@@ -80,3 +80,24 @@ func TestAContainerOfAnUnknownTicketKeepsItsLabels(t *testing.T) {
 		t.Errorf("rows = %+v", rows)
 	}
 }
+
+func TestUptimeIsMeasuredOnDockersClockWhenItHasOne(t *testing.T) {
+	started := time.Unix(1_700_000_000, 0).UTC() // what the fake gives a started container
+	dk := testkit.NewFakeDocker()
+	dk.AddImage("img")
+	make_(t, dk, "rig-a-x-coder", true, map[string]string{"rig.ticket": "x", "rig.role": "coder", "rig.service": "api"})
+	up := func() int64 {
+		rows, err := psview.Build(ctx, dk, "a", nil, started.Add(-time.Hour)) // the host clock is an hour behind
+		if err != nil || len(rows) != 1 || rows[0].UpSeconds == nil {
+			t.Fatalf("rows = %+v, %v", rows, err)
+		}
+		return *rows[0].UpSeconds
+	}
+	if got := up(); got != 0 { // no Docker clock: the injected one, which is before the start
+		t.Errorf("up = %d, want 0 (clamped) on the injected clock", got)
+	}
+	dk.SetTime(started.Add(7 * time.Minute))
+	if got := up(); got != 420 {
+		t.Errorf("up = %d, want 420 on Docker's clock", got)
+	}
+}
