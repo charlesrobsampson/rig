@@ -40,9 +40,9 @@ type State struct {
 	SyncReturn domain.Phase `json:"sync_return,omitempty"`
 	// AbandonedAt is when a stop with abandon ended the ticket for good: it counts as
 	// finished, like a done ticket, and may be closed out.
-	AbandonedAt time.Time `json:"abandoned_at,omitempty"`
-	CreatedAt   time.Time `json:"created_at"`
-	UpdatedAt   time.Time `json:"updated_at"`
+	AbandonedAt *time.Time `json:"abandoned_at,omitempty"`
+	CreatedAt   time.Time  `json:"created_at"`
+	UpdatedAt   time.Time  `json:"updated_at"`
 
 	unknown map[string]json.RawMessage
 }

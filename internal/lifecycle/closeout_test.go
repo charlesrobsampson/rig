@@ -455,7 +455,7 @@ func TestStopAbandonStopsAndClosesATicketThatWasNeverFinished(t *testing.T) {
 	if tip := branchTip(repo, "rig/demo/svc1"); tip != sha {
 		t.Errorf("the abandoned work is not on its branch: %q", tip)
 	}
-	if st := c.state("demo"); st.AbandonedAt.IsZero() || st.Phase == domain.PhaseDone {
+	if st := c.state("demo"); st.AbandonedAt == nil || st.Phase == domain.PhaseDone {
 		t.Errorf("state = %+v", st)
 	}
 	if exists(started.Checkouts[0].Path) || exists(filepath.Join(path, ".rig-claude", "svc1", "plugins")) || !exists(filepath.Join(path, "closeout.json")) {
@@ -475,7 +475,7 @@ func TestAbandonWithUncommittedWorkIsBlockedUnlessForced(t *testing.T) {
 	if _, err := c.lc.Stop(ctx, api.TicketStopParams{ID: "demo", Abandon: true}); err == nil {
 		t.Fatal("abandon discarded uncommitted work")
 	}
-	if !exists(started.Checkouts[0].Path) || exists(filepath.Join(path, "closeout.json")) || !c.state("demo").AbandonedAt.IsZero() {
+	if !exists(started.Checkouts[0].Path) || exists(filepath.Join(path, "closeout.json")) || c.state("demo").AbandonedAt != nil {
 		t.Error("a blocked abandon changed the ticket")
 	}
 	if res, err := c.lc.Stop(ctx, api.TicketStopParams{ID: "demo", Abandon: true, Force: true}); err != nil || res.Closeout == nil {

@@ -67,10 +67,10 @@ func (m *Manager) Stop(ctx context.Context, p api.TicketStopParams) (result api.
 	}
 	if p.Abandon {
 		at := m.opts.Clock.Now()
-		if err := m.opts.States.Update(l.statePath, func(s *state.State) error { s.AbandonedAt = at; return nil }); err != nil {
+		if err := m.opts.States.Update(l.statePath, func(s *state.State) error { s.AbandonedAt = &at; return nil }); err != nil {
 			return api.TicketStopResult{}, &api.Error{Code: api.CodeInternal, Message: fmt.Sprintf("record the abandonment: %v", err)}
 		}
-		l.state.AbandonedAt = at
+		l.state.AbandonedAt = &at
 	}
 	if l.state.Phase == domain.PhaseDone || p.Abandon {
 		ct := m.closeLocked(ctx, l, false)

@@ -74,8 +74,8 @@ func writeCloseout(dir string, r closeoutRecord) error {
 // finishedAt says when a ticket finished: the move to done, or the abandonment. The
 // zero time means it is still open.
 func finishedAt(st state.State) (at time.Time, abandoned bool) {
-	if !st.AbandonedAt.IsZero() {
-		return st.AbandonedAt, true
+	if st.AbandonedAt != nil {
+		return *st.AbandonedAt, true
 	}
 	if st.Phase != domain.PhaseDone {
 		return time.Time{}, false
@@ -458,4 +458,41 @@ func (m *Manager) ticketOpen(id string) bool {
 	}
 	_, closed := readCloseout(dir)
 	return !closed
+}
+
+// GC reports the disk this vessel's tickets and images use, and what Docker holds in
+// all (its images and build cache are shared with whatever else uses Docker).
+func (m *Manager) GC(ctx context.Context) api.GCResult {
+	var res api.GCResult
+	entries, _ := os.ReadDir(m.opts.Dir)
+	for _, e := range entries {
+		dir := filepath.Join(m.opts.Dir, e.Name())
+		if _, err := os.Stat(filepath.Join(dir, "state.json")); !e.IsDir() || !domain.IsTicketDir(e.Name()) || err != nil {
+			continue
+		}
+		if _, closed := readCloseout(dir); closed {
+			res.Tickets.Closed++
+			res.Tickets.ClosedBytes += dirSize(dir)
+		} else {
+			res.Tickets.Open++
+			res.Tickets.OpenBytes += dirSize(dir)
+		}
+	}
+	if m.opts.Docker == nil {
+		return res
+	}
+	if images, err := m.opts.Docker.ListImages(ctx, nil); err != nil {
+		res.Warnings = append(res.Warnings, "list images: "+err.Error())
+	} else {
+		for _, img := range images {
+			res.Images.Count++
+			res.Images.Bytes += img.Size
+		}
+	}
+	if u, err := m.opts.Docker.DiskUsage(ctx); err != nil {
+		res.Warnings = append(res.Warnings, "measure Docker: "+err.Error())
+	} else {
+		res.DockerImageBytes, res.BuildCacheBytes = u.ImageBytes, u.BuildCacheBytes
+	}
+	return res
 }
