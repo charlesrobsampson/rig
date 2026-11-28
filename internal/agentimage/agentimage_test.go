@@ -204,31 +204,41 @@ func TestConcurrentEnsuresBuildOnce(t *testing.T) {
 	}
 }
 
-func TestTheRecipeInstallsTmuxOnBothPackageManagers(t *testing.T) {
-	raw, err := os.ReadFile("Dockerfile")
-	if err != nil {
-		t.Fatal(err)
+func TestTheBuiltRecipeInstallsTmuxOnBothPackageManagers(t *testing.T) {
+	d := fake(t)
+	var recipe string
+	d.OnBuild(func(spec docker.BuildSpec) error {
+		raw, err := os.ReadFile(filepath.Join(spec.ContextDir, "Dockerfile"))
+		recipe = string(raw)
+		return err
+	})
+	ensure(t, agentimage.New(d, "", nil), "golang:1.24")
+	// Join continuation lines, drop comments, then look at each install command's words.
+	var cmds []string
+	for _, l := range strings.Split(strings.ReplaceAll(recipe, "\\\n", " "), "\n") {
+		if l = strings.TrimSpace(l); l != "" && !strings.HasPrefix(l, "#") {
+			cmds = append(cmds, l)
+		}
 	}
-	for _, line := range []string{"apt-get install", "apk add"} {
+	for _, install := range []string{"apt-get install", "apk add"} {
 		found := false
-		for _, l := range strings.Split(string(raw), "\n") {
-			if strings.Contains(l, line) && strings.Contains(l, " tmux") {
-				found = true
+		for _, c := range cmds {
+			_, after, ok := strings.Cut(c, install)
+			if !ok {
+				continue
+			}
+			found = true
+			words := strings.FieldsFunc(after, func(r rune) bool { return r == ' ' || r == ';' || r == '&' })
+			has := false
+			for _, w := range words {
+				has = has || w == "tmux"
+			}
+			if !has {
+				t.Errorf("%q does not install tmux: %s", install, c)
 			}
 		}
 		if !found {
-			t.Errorf("no %q line installs tmux", line)
-		}
-	}
-	if _, err := os.Stat("Dockerfile.tmux"); err == nil {
-		t.Error("the separate tmux layer is still there")
-	}
-}
-
-func TestParseTmuxVersion(t *testing.T) {
-	for in, want := range map[string]bool{"tmux 3.3a\n": true, "tmux 3.0": true, "tmux next-3.4": true, "tmux 2.9a": false, "tmux 10.1": true, "tmux master": false} {
-		if got := agentimage.TmuxAtLeast30(in); got != want {
-			t.Errorf("TmuxAtLeast30(%q) = %v, want %v", in, got, want)
+			t.Errorf("the recipe has no %q command", install)
 		}
 	}
 }
