@@ -213,7 +213,8 @@ func TestFollowEndsWhenEveryContainerHasStopped(t *testing.T) {
 	go func() {
 		done <- f.lc.StreamLogs(ctx, api.LogsParams{Ticket: "demo", Follow: true}, func(any) error { mu.Lock(); n++; mu.Unlock(); return nil })
 	}()
-	// No wait for the follow to attach: a line printed before it is delivered as history, one after as live; either way once.
+	// Wait until both containers' follows are attached, so the line is delivered live, not replayed as history.
+	testkit.Eventually(t, "both follows attached", func() bool { return dk.Follows() >= 2 })
 	dk.Print("rig-default-demo-svc-svc1", "bye")
 	dk.Exit("rig-default-demo-svc-svc1", 0)
 	dk.Exit("rig-default-demo-dep-db", 0)
