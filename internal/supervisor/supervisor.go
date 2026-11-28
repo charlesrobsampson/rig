@@ -288,7 +288,7 @@ func (s *Supervisor) Poll(ctx context.Context) error {
 	}
 	var work []watched
 	for _, e := range entries {
-		if !e.IsDir() {
+		if !e.IsDir() || !domain.IsTicketDir(e.Name()) {
 			continue
 		}
 		path := filepath.Join(s.opts.Dir, e.Name(), "state.json")
@@ -611,7 +611,7 @@ func (s *Supervisor) Journal(p api.JournalListParams) (api.JournalListResult, er
 			return api.JournalListResult{}, err
 		}
 		for _, e := range entries {
-			if e.IsDir() {
+			if e.IsDir() && domain.IsTicketDir(e.Name()) {
 				tickets = append(tickets, e.Name())
 			}
 		}

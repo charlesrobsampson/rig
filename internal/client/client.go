@@ -60,6 +60,20 @@ type Client struct {
 	daemonVersion string
 }
 
+// permanentError marks a failure to reach the daemon that waiting will not mend.
+type permanentError struct{ err error }
+
+func (e *permanentError) Error() string { return e.err.Error() }
+func (e *permanentError) Unwrap() error { return e.err }
+
+// IsPermanent says whether err from Connect means the daemon cannot be started or used
+// (the spawner failed, or the daemon is an incompatible version), so trying again
+// later is pointless. A daemon that is merely not listening yet is not permanent.
+func IsPermanent(err error) bool {
+	var p *permanentError
+	return errors.As(err, &p)
+}
+
 func Connect(ctx context.Context, opts Options) (*Client, error) {
 	if opts.Clock == nil {
 		opts.Clock = clock.Real()
@@ -76,7 +90,7 @@ func Connect(ctx context.Context, opts Options) (*Client, error) {
 		return c, err
 	}
 	if err := opts.Spawner(ctx); err != nil {
-		return nil, &api.Error{Code: api.CodeUnavailable, Message: fmt.Sprintf("start daemon: %v", err)}
+		return nil, &permanentError{&api.Error{Code: api.CodeUnavailable, Message: fmt.Sprintf("start daemon: %v", err)}}
 	}
 	deadline := opts.Clock.After(opts.StartupTimeout)
 	for {
@@ -115,7 +129,7 @@ func open(ctx context.Context, opts Options) (*Client, error) {
 			c.daemonVersion = strings.TrimPrefix(hello.Server, "rigd ")
 		}
 		if err = hello.Compatible(); err != nil {
-			err = &api.Error{Code: api.CodeUnavailable, Message: err.Error()}
+			err = &permanentError{&api.Error{Code: api.CodeUnavailable, Message: err.Error()}}
 		}
 	}
 	if err != nil {

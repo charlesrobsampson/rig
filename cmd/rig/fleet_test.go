@@ -573,3 +573,25 @@ func TestAVesselWithNoTicketsSpendsNothing(t *testing.T) {
 		t.Errorf("fleet:\n%s", stdout)
 	}
 }
+
+func TestAVesselWithOnlyADiscardedTicketHasNoTickets(t *testing.T) {
+	home := rigEnv(t)
+	cfg := filepath.Join(home, "config.yaml")
+	os.WriteFile(cfg, []byte("{}\n"), 0o600)
+	g, err := config.LoadGlobal(config.GlobalOptions{Path: cfg})
+	if err != nil {
+		t.Fatal(err)
+	}
+	archive := filepath.Join(g.TicketsDir(), "demo.discarded-20261106T120000Z")
+	os.MkdirAll(archive, 0o700)
+	os.WriteFile(filepath.Join(archive, "ticket.yaml"), []byte("id: demo\n"), 0o600)
+	if hasTickets(config.NamedVessel{Config: cfg}) {
+		t.Fatal("an archive counted as a ticket")
+	}
+	live := filepath.Join(g.TicketsDir(), "demo")
+	os.MkdirAll(live, 0o700)
+	os.WriteFile(filepath.Join(live, "ticket.yaml"), []byte("id: demo\n"), 0o600)
+	if !hasTickets(config.NamedVessel{Config: cfg}) {
+		t.Fatal("a real ticket was not counted")
+	}
+}

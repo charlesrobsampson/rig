@@ -6,5 +6,8 @@ import "context"
 func (m *Manager) BeginRound(id, by string) error          { return m.beginRound(id, by) }
 func (m *Manager) RunRound(ctx context.Context, id string) { m.runRound(ctx, id) }
 
+// SetRename replaces the rename that archives a discarded ticket, so a test can fail it.
+func (m *Manager) SetRename(f func(from, to string) error) { m.rename = f }
+
 // Hold takes a ticket's lifecycle lock as a start or stop under way does.
 func (m *Manager) Hold(id string) func() { return m.lock(id) }
