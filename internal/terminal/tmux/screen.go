@@ -56,3 +56,9 @@ func atLeast(versionOutput string, major, minor int) bool {
 	}
 	return gotMajor > major || (gotMajor == major && gotMinor >= minor)
 }
+
+// VersionAtLeast is atLeast for callers outside the package, such as the agent image's
+// check that the tmux it installs is one rig can drive.
+func VersionAtLeast(versionOutput string, major, minor int) bool {
+	return atLeast(versionOutput, major, minor)
+}
