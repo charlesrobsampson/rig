@@ -204,22 +204,31 @@ func TestConcurrentEnsuresBuildOnce(t *testing.T) {
 	}
 }
 
-func TestTheTmuxImageIsALayerOverTheAgentImageAndLeavesItAlone(t *testing.T) {
-	d := fake(t)
-	b := agentimage.New(d, "", nil)
-	agent, _ := ensure(t, b, "golang:1.24")
-	tag, err := b.EnsureWithTmux(ctx, "golang:1.24")
-	if err != nil || !strings.HasPrefix(tag, "rig-agent-tmux:") {
-		t.Fatalf("tag = %q, %v", tag, err)
+func TestTheRecipeInstallsTmuxOnBothPackageManagers(t *testing.T) {
+	raw, err := os.ReadFile("Dockerfile")
+	if err != nil {
+		t.Fatal(err)
 	}
-	builds := d.Builds()
-	if len(builds) != 2 || builds[1].Args["BASE"] != agent {
-		t.Fatalf("builds = %+v, want the tmux layer on %s", builds, agent)
+	for _, line := range []string{"apt-get install", "apk add"} {
+		found := false
+		for _, l := range strings.Split(string(raw), "\n") {
+			if strings.Contains(l, line) && strings.Contains(l, " tmux") {
+				found = true
+			}
+		}
+		if !found {
+			t.Errorf("no %q line installs tmux", line)
+		}
 	}
-	if again, err := b.EnsureWithTmux(ctx, "golang:1.24"); err != nil || again != tag || len(d.Builds()) != 2 {
-		t.Errorf("second call = %q, %v, %d builds; want it cached", again, err, len(d.Builds()))
+	if _, err := os.Stat("Dockerfile.tmux"); err == nil {
+		t.Error("the separate tmux layer is still there")
 	}
-	if same, built := ensure(t, b, "golang:1.24"); built || same != agent {
-		t.Errorf("the agent image changed: %q built %v", same, built)
+}
+
+func TestParseTmuxVersion(t *testing.T) {
+	for in, want := range map[string]bool{"tmux 3.3a\n": true, "tmux 3.0": true, "tmux next-3.4": true, "tmux 2.9a": false, "tmux 10.1": true, "tmux master": false} {
+		if got := agentimage.TmuxAtLeast30(in); got != want {
+			t.Errorf("TmuxAtLeast30(%q) = %v, want %v", in, got, want)
+		}
 	}
 }
