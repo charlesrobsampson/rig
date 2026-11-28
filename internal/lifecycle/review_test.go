@@ -17,6 +17,7 @@ func review(t *testing.T, f *fixture, ticket, service string) (api.ReviewDiffRes
 }
 
 func TestReviewShowsCommittedAndUncommittedWorkOfEachKindOfCheckout(t *testing.T) {
+	t.Parallel()
 	for _, sandbox := range []domain.Sandbox{domain.SandboxContainer, domain.SandboxHost} {
 		t.Run(string(sandbox), func(t *testing.T) {
 			f := newFixture(t, sandbox)
@@ -52,6 +53,7 @@ func TestReviewShowsCommittedAndUncommittedWorkOfEachKindOfCheckout(t *testing.T
 }
 
 func TestAServiceWithNoChangesHasAnEmptyDiff(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, domain.SandboxContainer)
 	f.create("demo", testkit.NewRepo(t))
 	f.mustStart("demo", domain.SandboxContainer)
@@ -62,6 +64,7 @@ func TestAServiceWithNoChangesHasAnEmptyDiff(t *testing.T) {
 }
 
 func TestEachServiceGetsItsOwnDiffAndOneCanBeNamed(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, domain.SandboxContainer)
 	f.create("demo", testkit.NewRepo(t), testkit.NewRepo(t))
 	res := f.mustStart("demo", domain.SandboxContainer)
@@ -85,6 +88,7 @@ func TestEachServiceGetsItsOwnDiffAndOneCanBeNamed(t *testing.T) {
 }
 
 func TestAWorktreeIsComparedWithTheBaseItBranchedFromEvenIfTheBaseMovedOn(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, domain.SandboxHost)
 	repo := testkit.NewRepo(t)
 	f.create("demo", repo)
@@ -100,6 +104,7 @@ func TestAWorktreeIsComparedWithTheBaseItBranchedFromEvenIfTheBaseMovedOn(t *tes
 }
 
 func TestReviewWithoutACheckoutSaysSoAndErrorsAreSpecific(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, domain.SandboxContainer)
 	f.create("fresh", testkit.NewRepo(t))
 	got, err := review(t, f, "fresh", "")
@@ -132,6 +137,7 @@ func TestReviewWithoutACheckoutSaysSoAndErrorsAreSpecific(t *testing.T) {
 }
 
 func TestAServiceWhoseDiffCannotBeBuiltDoesNotHideTheOthers(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, domain.SandboxContainer)
 	f.create("demo", testkit.NewRepo(t), testkit.NewRepo(t))
 	res := f.mustStart("demo", domain.SandboxContainer)

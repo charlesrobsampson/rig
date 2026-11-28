@@ -31,6 +31,7 @@ func (f *fixture) startHost(id string) (api.TicketStartResult, error) {
 }
 
 func TestStartIsRefusedAtTheCapAndSaysWhatToDo(t *testing.T) {
+	t.Parallel()
 	f := capFixture(t, 2)
 	for _, id := range []string{"a", "b", "c"} {
 		f.create(id, testkit.NewRepo(t))
@@ -62,6 +63,7 @@ func TestStartIsRefusedAtTheCapAndSaysWhatToDo(t *testing.T) {
 }
 
 func TestStoppingFreesASlot(t *testing.T) {
+	t.Parallel()
 	f := capFixture(t, 1)
 	f.create("a", testkit.NewRepo(t))
 	f.create("b", testkit.NewRepo(t))
@@ -76,6 +78,7 @@ func TestStoppingFreesASlot(t *testing.T) {
 }
 
 func TestAnActiveTicketCanAlwaysBeStartedAgain(t *testing.T) {
+	t.Parallel()
 	f := capFixture(t, 1)
 	f.create("a", testkit.NewRepo(t))
 	f.startHost("a")
@@ -85,6 +88,7 @@ func TestAnActiveTicketCanAlwaysBeStartedAgain(t *testing.T) {
 }
 
 func TestDoneTicketsAndNoLimitDoNotCount(t *testing.T) {
+	t.Parallel()
 	f := capFixture(t, 1)
 	f.create("old", testkit.NewRepo(t))
 	f.create("new", testkit.NewRepo(t))
@@ -104,6 +108,7 @@ func TestDoneTicketsAndNoLimitDoNotCount(t *testing.T) {
 }
 
 func TestADryRunNeitherNeedsNorTakesASlot(t *testing.T) {
+	t.Parallel()
 	f := capFixture(t, 1)
 	f.create("a", testkit.NewRepo(t))
 	f.create("b", testkit.NewRepo(t))
@@ -114,6 +119,7 @@ func TestADryRunNeitherNeedsNorTakesASlot(t *testing.T) {
 }
 
 func TestAStartThatFailsDoesNotKeepItsSlot(t *testing.T) {
+	t.Parallel()
 	f := capFixture(t, 1)
 	path := f.create("bad", testkit.NewRepo(t))
 	f.create("good", testkit.NewRepo(t))
@@ -128,6 +134,7 @@ func TestAStartThatFailsDoesNotKeepItsSlot(t *testing.T) {
 }
 
 func TestTwoStartsAtOnceCannotBothTakeTheLastSlot(t *testing.T) {
+	t.Parallel()
 	f := capFixture(t, 1)
 	const n = 6
 	for i := 0; i < n; i++ {
@@ -155,6 +162,7 @@ func TestTwoStartsAtOnceCannotBothTakeTheLastSlot(t *testing.T) {
 }
 
 func TestLoweringTheLimitNeverStrandsTicketsThatAreAlreadyRunning(t *testing.T) {
+	t.Parallel()
 	f := capFixture(t, 0)
 	for _, id := range []string{"a", "b"} {
 		f.create(id, testkit.NewRepo(t))

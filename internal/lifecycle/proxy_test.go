@@ -27,6 +27,7 @@ func internalFixture(t *testing.T, mutate func(*lifecycle.Options)) (*fixture, *
 }
 
 func TestInternalModeRunsAProxyThatIsTheOnlyThingOnTheEgressNetwork(t *testing.T) {
+	t.Parallel()
 	f, dk, _ := internalFixture(t, nil)
 	repo := testkit.NewRepo(t)
 	path := f.create("demo", repo)
@@ -75,6 +76,7 @@ func TestInternalModeRunsAProxyThatIsTheOnlyThingOnTheEgressNetwork(t *testing.T
 }
 
 func TestContainersGetTheProxySettings(t *testing.T) {
+	t.Parallel()
 	f, dk, term := internalFixture(t, nil)
 	repo := testkit.NewRepo(t)
 	path := f.create("demo", repo)
@@ -111,6 +113,7 @@ func TestContainersGetTheProxySettings(t *testing.T) {
 }
 
 func TestBridgeModeHasNoProxy(t *testing.T) {
+	t.Parallel()
 	f, dk, term := agentsFixture(t, nil) // bridge by default
 	f.create("demo", testkit.NewRepo(t))
 	f.mustStart("demo", domain.SandboxContainer)
@@ -131,6 +134,7 @@ func TestBridgeModeHasNoProxy(t *testing.T) {
 }
 
 func TestTheProxyImageIsBuiltOnceAcrossTickets(t *testing.T) {
+	t.Parallel()
 	f, dk, _ := internalFixture(t, nil)
 	f.create("one", testkit.NewRepo(t))
 	f.create("two", testkit.NewRepo(t))
@@ -154,6 +158,7 @@ func TestTheProxyImageIsBuiltOnceAcrossTickets(t *testing.T) {
 }
 
 func TestAProxyThatCannotRunFailsTheStartBeforeAnyContainer(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name   string
 		mutate func(*lifecycle.Options)
@@ -183,6 +188,7 @@ func TestAProxyThatCannotRunFailsTheStartBeforeAnyContainer(t *testing.T) {
 }
 
 func TestChangingTheAllowlistReplacesTheRunningProxy(t *testing.T) {
+	t.Parallel()
 	f, dk, _ := internalFixture(t, nil)
 	path := f.create("demo", testkit.NewRepo(t))
 	f.mustStart("demo", domain.SandboxContainer)
@@ -204,6 +210,7 @@ func TestChangingTheAllowlistReplacesTheRunningProxy(t *testing.T) {
 }
 
 func TestStopRemovesTheProxyAndBothNetworks(t *testing.T) {
+	t.Parallel()
 	f, dk, _ := internalFixture(t, nil)
 	f.create("demo", testkit.NewRepo(t))
 	f.mustStart("demo", domain.SandboxContainer)
@@ -220,6 +227,7 @@ func TestStopRemovesTheProxyAndBothNetworks(t *testing.T) {
 }
 
 func TestEgressDeniedIsDeclaredAsAnEventTheProxyLogFeeds(t *testing.T) {
+	t.Parallel()
 	// the daemon-side watcher is tested in internal/egress; here only that the
 	// lifecycle labels the proxy so the watcher can find it and its ticket
 	f, dk, _ := internalFixture(t, nil)
@@ -237,6 +245,7 @@ func config_Egress() config.Egress {
 }
 
 func TestInternalModePublishesServicePortsThroughTheProxy(t *testing.T) {
+	t.Parallel()
 	f, dk, _ := internalFixture(t, nil)
 	repo := testkit.NewRepo(t)
 	withService(t, f.create("demo", repo), repo, true, apiService)
@@ -270,6 +279,7 @@ func TestInternalModePublishesServicePortsThroughTheProxy(t *testing.T) {
 }
 
 func TestBridgeModeStillPublishesOnTheServiceItself(t *testing.T) {
+	t.Parallel()
 	f, dk, _ := agentsFixture(t, nil)
 	repo := testkit.NewRepo(t)
 	withService(t, f.create("demo", repo), repo, true, apiService)

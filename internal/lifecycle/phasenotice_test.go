@@ -19,6 +19,7 @@ type phaseNotices struct {
 }
 
 func TestEveryRunningAgentGetsANoticeWithTheNewPhasesRules(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, domain.SandboxContainer)
 	var got []phaseNotices
 	f.lc = lifecycle.New(lifecycle.Options{
@@ -55,6 +56,7 @@ func TestEveryRunningAgentGetsANoticeWithTheNewPhasesRules(t *testing.T) {
 }
 
 func TestAFailedMoveTellsNoAgent(t *testing.T) {
+	t.Parallel()
 	f := newFixtureWithGates(t, domain.SandboxContainer, strict)
 	called := false
 	f.lc = lifecycle.New(lifecycle.Options{
@@ -75,6 +77,7 @@ func TestAFailedMoveTellsNoAgent(t *testing.T) {
 }
 
 func TestARequestRigCanNeverGrantIsRefusedAndTheAgentTold(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, domain.SandboxContainer)
 	var told []string
 	f.lc = lifecycle.New(lifecycle.Options{
@@ -103,6 +106,7 @@ func TestARequestRigCanNeverGrantIsRefusedAndTheAgentTold(t *testing.T) {
 }
 
 func TestAReviewedCoderIsToldToLeaveReviewReadyInstead(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, domain.SandboxContainer)
 	var told []string
 	f.lc = lifecycle.New(lifecycle.Options{

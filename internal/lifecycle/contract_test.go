@@ -39,6 +39,7 @@ func contractFixture(t *testing.T) (*fixture, string, *[]resolution) {
 }
 
 func TestContractListShowsProposalsAndAnyViolation(t *testing.T) {
+	t.Parallel()
 	f, dir, _ := contractFixture(t)
 	f.states.Update(filepath.Join(dir, "state.json"), func(s *state.State) error { s.Contract.Violation = "edited"; return nil })
 	res, err := f.lc.ContractList(ctx, api.ContractListParams{Ticket: "demo"})
@@ -54,6 +55,7 @@ func TestContractListShowsProposalsAndAnyViolation(t *testing.T) {
 }
 
 func TestAcceptingWritesTheFileUpdatesStateAndTellsTheWorld(t *testing.T) {
+	t.Parallel()
 	f, dir, got := contractFixture(t)
 	f.events()
 	res, err := f.lc.ContractAccept(ctx, api.ContractResolveParams{Ticket: "demo", Proposal: "P-svc1-1"})
@@ -101,6 +103,7 @@ func (f *fixture) mustContractResolve(t *testing.T, accept bool, id, reason stri
 }
 
 func TestRejectingNeedsAReasonAndRecordsIt(t *testing.T) {
+	t.Parallel()
 	f, dir, got := contractFixture(t)
 	if _, err := f.lc.ContractReject(ctx, api.ContractResolveParams{Ticket: "demo", Proposal: "P-svc1-1"}); apiCode(t, err) != api.CodeInvalid {
 		t.Errorf("no reason = %v", err)
@@ -119,6 +122,7 @@ func TestRejectingNeedsAReasonAndRecordsIt(t *testing.T) {
 }
 
 func TestResolveErrorsLeaveEverythingAsItWas(t *testing.T) {
+	t.Parallel()
 	f, _, got := contractFixture(t)
 	if _, err := f.lc.ContractAccept(ctx, api.ContractResolveParams{Ticket: "demo", Proposal: "P-svc1-9"}); apiCode(t, err) != api.CodeNotFound {
 		t.Errorf("unknown = %v", err)
@@ -137,6 +141,7 @@ func TestResolveErrorsLeaveEverythingAsItWas(t *testing.T) {
 }
 
 func TestAnUnwritableContractLeavesStateUntouched(t *testing.T) {
+	t.Parallel()
 	f, dir, got := contractFixture(t)
 	before := f.state("demo")
 	os.Chmod(dir, 0o500) // the atomic write cannot create its temp file
@@ -153,6 +158,7 @@ func TestAnUnwritableContractLeavesStateUntouched(t *testing.T) {
 }
 
 func TestAcknowledgingClearsTheViolation(t *testing.T) {
+	t.Parallel()
 	f, dir, _ := contractFixture(t)
 	if err := f.lc.ContractAck(ctx, api.ContractAckParams{Ticket: "demo"}); apiCode(t, err) != api.CodeConflict {
 		t.Errorf("nothing to ack = %v", err)
@@ -167,6 +173,7 @@ func TestAcknowledgingClearsTheViolation(t *testing.T) {
 }
 
 func TestProposingAppendsAnOpenProposalAndLeavesTheAgreedSectionAlone(t *testing.T) {
+	t.Parallel()
 	f, dir, _ := contractFixture(t)
 	before, _ := os.ReadFile(filepath.Join(dir, "contract.md"))
 	res, err := f.lc.ContractPropose(ctx, api.ContractProposeParams{Ticket: "demo", Service: "svc1", What: "add a locale", Why: "users"})
@@ -185,6 +192,7 @@ func TestProposingAppendsAnOpenProposalAndLeavesTheAgreedSectionAlone(t *testing
 }
 
 func TestProposingErrors(t *testing.T) {
+	t.Parallel()
 	f, dir, _ := contractFixture(t)
 	for name, p := range map[string]api.ContractProposeParams{
 		"an unknown service": {Ticket: "demo", Service: "nope", What: "w", Why: "y"},

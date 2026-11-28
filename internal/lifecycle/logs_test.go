@@ -47,6 +47,7 @@ func lines(ls []api.LogLine) []string {
 }
 
 func TestLogsCarryTheServicePrefixAndCoverServicesAndDependencies(t *testing.T) {
+	t.Parallel()
 	f, dk := logsFixture(t, nil)
 	dk.Print("rig-default-demo-svc-svc1", "listening on 8080\nGET /healthz 200")
 	dk.Print("rig-default-demo-dep-db", "database system is ready")
@@ -62,6 +63,7 @@ func TestLogsCarryTheServicePrefixAndCoverServicesAndDependencies(t *testing.T) 
 }
 
 func TestTailLimitsEachContainer(t *testing.T) {
+	t.Parallel()
 	f, dk := logsFixture(t, nil)
 	for i := 1; i <= 5; i++ {
 		dk.Print("rig-default-demo-svc-svc1", "web line "+fmtInt(i))
@@ -75,6 +77,7 @@ func TestTailLimitsEachContainer(t *testing.T) {
 }
 
 func TestOneContainerCanBeNamed(t *testing.T) {
+	t.Parallel()
 	f, dk := logsFixture(t, nil)
 	dk.Print("rig-default-demo-svc-svc1", "from the service")
 	dk.Print("rig-default-demo-dep-db", "from the database")
@@ -87,6 +90,7 @@ func TestOneContainerCanBeNamed(t *testing.T) {
 }
 
 func TestLogsOutliveTheContainersProcess(t *testing.T) {
+	t.Parallel()
 	f, dk := logsFixture(t, nil)
 	dk.Print("rig-default-demo-svc-svc1", "last words before the crash")
 	dk.Exit("rig-default-demo-svc-svc1", 1)
@@ -97,6 +101,7 @@ func TestLogsOutliveTheContainersProcess(t *testing.T) {
 }
 
 func TestTheProxyIsAServiceForLogs(t *testing.T) {
+	t.Parallel()
 	f, dk, _ := internalFixture(t, nil)
 	f.create("demo", testkit.NewRepo(t))
 	f.mustStart("demo", domain.SandboxContainer)
@@ -108,6 +113,7 @@ func TestTheProxyIsAServiceForLogs(t *testing.T) {
 }
 
 func TestLogErrors(t *testing.T) {
+	t.Parallel()
 	f, _ := logsFixture(t, nil)
 	tests := []struct {
 		name string
@@ -150,6 +156,7 @@ func TestLogErrors(t *testing.T) {
 }
 
 func TestFollowStreamsNewLinesFromEveryContainerUntilCancelled(t *testing.T) {
+	t.Parallel()
 	f, dk := logsFixture(t, nil)
 	dk.Print("rig-default-demo-svc-svc1", "before")
 
@@ -198,6 +205,7 @@ func TestFollowStreamsNewLinesFromEveryContainerUntilCancelled(t *testing.T) {
 }
 
 func TestFollowEndsWhenEveryContainerHasStopped(t *testing.T) {
+	t.Parallel()
 	f, dk := logsFixture(t, nil)
 	done := make(chan error, 1)
 	var mu sync.Mutex
@@ -205,7 +213,7 @@ func TestFollowEndsWhenEveryContainerHasStopped(t *testing.T) {
 	go func() {
 		done <- f.lc.StreamLogs(ctx, api.LogsParams{Ticket: "demo", Follow: true}, func(any) error { mu.Lock(); n++; mu.Unlock(); return nil })
 	}()
-	time.Sleep(50 * time.Millisecond)
+	// No wait for the follow to attach: a line printed before it is delivered as history, one after as live; either way once.
 	dk.Print("rig-default-demo-svc-svc1", "bye")
 	dk.Exit("rig-default-demo-svc-svc1", 0)
 	dk.Exit("rig-default-demo-dep-db", 0)
@@ -217,6 +225,8 @@ func TestFollowEndsWhenEveryContainerHasStopped(t *testing.T) {
 	case <-time.After(testkit.WaitLimit):
 		t.Fatal("following never ended after the containers stopped")
 	}
+	mu.Lock()
+	defer mu.Unlock()
 	if n != 1 {
 		t.Errorf("%d lines delivered", n)
 	}

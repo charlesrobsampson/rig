@@ -24,6 +24,7 @@ func runCostCommand(t *testing.T, status string) (appended string, stdout string
 }
 
 func TestTheContainerStatusLineAppendsTheCostFromClaudeCodesStatusJSON(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name, status, want string
 	}{
@@ -48,6 +49,7 @@ func TestTheContainerStatusLineAppendsTheCostFromClaudeCodesStatusJSON(t *testin
 }
 
 func TestTheContainerStatusLineCannotBeTrickedIntoAnythingButACostLine(t *testing.T) {
+	t.Parallel()
 	// whatever the status JSON says, only "cost <number>" lines can reach the events file
 	for _, status := range []string{
 		`{"cost":{"total_cost_usd":1.0;rm -rf /}}`,

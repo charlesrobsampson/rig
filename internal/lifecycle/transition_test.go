@@ -78,6 +78,7 @@ func apiError(t *testing.T, err error) *api.Error {
 }
 
 func TestAHumanMovesAFullyApprovedTicketForward(t *testing.T) {
+	t.Parallel()
 	f := newFixtureWithGates(t, domain.SandboxContainer, strict)
 	twoServiceTicket(t, f, "demo")
 	f.mustApprove("demo", domain.GatePlanApproval, "")
@@ -106,6 +107,7 @@ func TestAHumanMovesAFullyApprovedTicketForward(t *testing.T) {
 }
 
 func TestAMissingApprovalBlocksAndSaysWhichOnes(t *testing.T) {
+	t.Parallel()
 	f := newFixtureWithGates(t, domain.SandboxContainer, strict)
 	twoServiceTicket(t, f, "demo")
 	f.events()
@@ -135,6 +137,7 @@ func TestAMissingApprovalBlocksAndSaysWhichOnes(t *testing.T) {
 }
 
 func TestUngatedStepsNeedNoApproval(t *testing.T) {
+	t.Parallel()
 	f := newFixtureWithGates(t, domain.SandboxContainer, strict)
 	f.create("demo", testkit.NewRepo(t))
 	f.advanceTo("demo", domain.PhaseImplement)
@@ -146,6 +149,7 @@ func TestUngatedStepsNeedNoApproval(t *testing.T) {
 }
 
 func TestTheOrderOfPhasesIsEnforced(t *testing.T) {
+	t.Parallel()
 	f := newFixtureWithGates(t, domain.SandboxContainer, nil)
 	f.create("demo", testkit.NewRepo(t))
 	tests := []struct {
@@ -172,6 +176,7 @@ func TestTheOrderOfPhasesIsEnforced(t *testing.T) {
 }
 
 func TestMovingBackwardNeedsAReasonAndRedoesApprovals(t *testing.T) {
+	t.Parallel()
 	f := newFixtureWithGates(t, domain.SandboxContainer, strict)
 	f.create("demo", testkit.NewRepo(t))
 	f.advanceTo("demo", domain.PhasePush) // plan, review approvals given along the way
@@ -213,6 +218,7 @@ func TestMovingBackwardNeedsAReasonAndRedoesApprovals(t *testing.T) {
 }
 
 func TestMovingBackToPlanForgetsEveryApproval(t *testing.T) {
+	t.Parallel()
 	f := newFixtureWithGates(t, domain.SandboxContainer, strict)
 	f.create("demo", testkit.NewRepo(t))
 	f.advanceTo("demo", domain.PhaseImplement)
@@ -226,6 +232,7 @@ func TestMovingBackToPlanForgetsEveryApproval(t *testing.T) {
 }
 
 func TestAnAgentRequestFollowsExactlyTheHumansRules(t *testing.T) {
+	t.Parallel()
 	type outcome struct {
 		code    api.ErrorCode
 		message string
@@ -273,6 +280,7 @@ func TestAnAgentRequestFollowsExactlyTheHumansRules(t *testing.T) {
 }
 
 func TestAnAgentRequestIsLoggedAsTheAgent(t *testing.T) {
+	t.Parallel()
 	f := newFixtureWithGates(t, domain.SandboxContainer, strict)
 	twoServiceTicket(t, f, "demo")
 	f.mustApprove("demo", domain.GatePlanApproval, "")
@@ -301,6 +309,7 @@ func TestAnAgentRequestIsLoggedAsTheAgent(t *testing.T) {
 }
 
 func TestAnAgentCanNeverGrantAGate(t *testing.T) {
+	t.Parallel()
 	f := newFixtureWithGates(t, domain.SandboxContainer, strict)
 	f.create("demo", testkit.NewRepo(t))
 	// Asking to move forward does not approve anything on the way.
@@ -313,6 +322,7 @@ func TestAnAgentCanNeverGrantAGate(t *testing.T) {
 }
 
 func TestTheTransitionLogIsOrderedAndAppendOnly(t *testing.T) {
+	t.Parallel()
 	f := newFixtureWithGates(t, domain.SandboxContainer, strict)
 	f.create("demo", testkit.NewRepo(t))
 	f.advanceTo("demo", domain.PhaseReview)
@@ -330,6 +340,7 @@ func TestTheTransitionLogIsOrderedAndAppendOnly(t *testing.T) {
 }
 
 func TestTransitionErrors(t *testing.T) {
+	t.Parallel()
 	f := newFixtureWithGates(t, domain.SandboxContainer, strict)
 	f.create("demo", testkit.NewRepo(t))
 	tests := []struct {
@@ -351,6 +362,7 @@ func TestTransitionErrors(t *testing.T) {
 }
 
 func TestConcurrentMovesToTheSamePhaseHaveOneWinner(t *testing.T) {
+	t.Parallel()
 	f := newFixtureWithGates(t, domain.SandboxContainer, nil)
 	f.create("demo", testkit.NewRepo(t))
 	var wg sync.WaitGroup
@@ -377,6 +389,7 @@ func TestConcurrentMovesToTheSamePhaseHaveOneWinner(t *testing.T) {
 }
 
 func TestMovingToTestOrReviewWarnsAboutUncommittedWork(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, domain.SandboxHost)
 	f.create("demo", testkit.NewRepo(t))
 	res, err := f.startHost("demo")
@@ -407,6 +420,7 @@ func TestMovingToTestOrReviewWarnsAboutUncommittedWork(t *testing.T) {
 }
 
 func TestAnAgentsPhaseRequestWaitsForAHumanAndNeverMoves(t *testing.T) {
+	t.Parallel()
 	f := newFixtureWithGates(t, domain.SandboxContainer, strict)
 	f.create("demo", testkit.NewRepo(t))
 	f.events()
@@ -434,6 +448,7 @@ func TestAnAgentsPhaseRequestWaitsForAHumanAndNeverMoves(t *testing.T) {
 }
 
 func TestAPhaseRequestIsRefusedWhenItCannotMean(t *testing.T) {
+	t.Parallel()
 	f := newFixtureWithGates(t, domain.SandboxContainer, strict)
 	f.create("demo", testkit.NewRepo(t))
 	for _, c := range []struct {

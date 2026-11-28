@@ -5,6 +5,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 )
 
@@ -16,25 +17,41 @@ type Repo struct {
 	Dir string
 }
 
+var gitEnv = map[string]string{
+	"GIT_CONFIG_GLOBAL":   os.DevNull,
+	"GIT_CONFIG_NOSYSTEM": "1",
+	"GIT_AUTHOR_NAME":     "Rig Test",
+	"GIT_AUTHOR_EMAIL":    "test@rig.invalid",
+	"GIT_COMMITTER_NAME":  "Rig Test",
+	"GIT_COMMITTER_EMAIL": "test@rig.invalid",
+	"GIT_AUTHOR_DATE":     "2026-01-01T00:00:00Z",
+	"GIT_COMMITTER_DATE":  "2026-01-01T00:00:00Z",
+	// git starts maintenance in the background after commit and fetch; it can
+	// still be writing when the test's temp dir is removed.
+	"GIT_CONFIG_COUNT":   "2",
+	"GIT_CONFIG_KEY_0":   "maintenance.auto",
+	"GIT_CONFIG_VALUE_0": "false",
+	"GIT_CONFIG_KEY_1":   "gc.auto",
+	"GIT_CONFIG_VALUE_1": "0",
+}
+
+var gitEnvPinned atomic.Bool
+
+// PinGitEnv pins git's environment for the whole test process. A package whose tests run in
+// parallel calls it once from TestMain: t.Setenv cannot be used with t.Parallel.
+func PinGitEnv() {
+	for k, v := range gitEnv {
+		os.Setenv(k, v)
+	}
+	gitEnvPinned.Store(true)
+}
+
 func pinGitEnv(t *testing.T) {
 	t.Helper()
-	for k, v := range map[string]string{
-		"GIT_CONFIG_GLOBAL":   os.DevNull,
-		"GIT_CONFIG_NOSYSTEM": "1",
-		"GIT_AUTHOR_NAME":     "Rig Test",
-		"GIT_AUTHOR_EMAIL":    "test@rig.invalid",
-		"GIT_COMMITTER_NAME":  "Rig Test",
-		"GIT_COMMITTER_EMAIL": "test@rig.invalid",
-		"GIT_AUTHOR_DATE":     "2026-01-01T00:00:00Z",
-		"GIT_COMMITTER_DATE":  "2026-01-01T00:00:00Z",
-		// git starts maintenance in the background after commit and fetch; it can
-		// still be writing when the test's temp dir is removed.
-		"GIT_CONFIG_COUNT":   "2",
-		"GIT_CONFIG_KEY_0":   "maintenance.auto",
-		"GIT_CONFIG_VALUE_0": "false",
-		"GIT_CONFIG_KEY_1":   "gc.auto",
-		"GIT_CONFIG_VALUE_1": "0",
-	} {
+	if gitEnvPinned.Load() {
+		return
+	}
+	for k, v := range gitEnv {
 		t.Setenv(k, v)
 	}
 }

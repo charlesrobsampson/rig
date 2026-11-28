@@ -28,6 +28,7 @@ func (r *reviewRig) passRound(round int) {
 }
 
 func TestACommitAfterAPassBlocksLeavingImplementUntilItIsReviewed(t *testing.T) {
+	t.Parallel()
 	r := newReviewRig(t, "{}")
 	passed := r.commit("a.txt", "first\n")
 	r.passRound(1)
@@ -54,6 +55,7 @@ func TestACommitAfterAPassBlocksLeavingImplementUntilItIsReviewed(t *testing.T) 
 }
 
 func TestACommitAfterAPassBlocksThePush(t *testing.T) {
+	t.Parallel()
 	r := newReviewRig(t, "{}")
 	passed := r.commit("a.txt", "first\n")
 	r.passRound(1)
@@ -76,6 +78,7 @@ func TestACommitAfterAPassBlocksThePush(t *testing.T) {
 }
 
 func TestAPassWithNoRecordedCommitIsNotChecked(t *testing.T) {
+	t.Parallel()
 	r := newReviewRig(t, "{}")
 	r.commit("a.txt", "first\n")
 	r.passRound(1)
@@ -99,6 +102,7 @@ func TestAPassWithNoRecordedCommitIsNotChecked(t *testing.T) {
 }
 
 func TestAPersonsPassIsBoundToTheCommitItWasGivenAt(t *testing.T) {
+	t.Parallel()
 	r := newReviewRig(t, "{}")
 	given := r.commit("a.txt", "first\n")
 	if _, err := r.lc.ReviewerDecide(ctx, api.ReviewerDecideParams{Ticket: "demo", Outcome: "pass", Reason: "checked by hand"}); err != nil {
@@ -114,6 +118,7 @@ func TestAPersonsPassIsBoundToTheCommitItWasGivenAt(t *testing.T) {
 }
 
 func TestASyncChangingAPassedBranchEndsTheLoop(t *testing.T) {
+	t.Parallel()
 	t.Run("a conflict: the coder's review.ready starts a new loop at round 1", func(t *testing.T) {
 		r := newReviewRig(t, `{max_rounds: 1}`)
 		r.commit("shared.txt", "mine\n")
@@ -224,6 +229,7 @@ func (r *reviewRig) conflictAfterPass() {
 }
 
 func TestAfterASyncReviewReadyStartsTheRoundOnTheMergedTip(t *testing.T) {
+	t.Parallel()
 	r := newReviewRig(t, "{}")
 	r.conflictAfterPass()
 	r.resolveMerge()
@@ -240,6 +246,7 @@ func TestAfterASyncReviewReadyStartsTheRoundOnTheMergedTip(t *testing.T) {
 }
 
 func TestAfterASyncReviewerStartStartsTheRoundOnTheMergedTip(t *testing.T) {
+	t.Parallel()
 	r := newReviewRig(t, "{}")
 	r.conflictAfterPass()
 	r.resolveMerge()
@@ -255,6 +262,7 @@ func TestAfterASyncReviewerStartStartsTheRoundOnTheMergedTip(t *testing.T) {
 // r121: round 3 passed, then rig sync merged cleanly; the round must pin the merged
 // tip without anyone journaling review.ready.
 func TestACleanSyncAfterAPassPinsTheMergedTipWithoutReviewReady(t *testing.T) {
+	t.Parallel()
 	r := newReviewRig(t, "{}")
 	r.commit("a.txt", "one\n")
 	r.passRound(1)
@@ -273,6 +281,7 @@ func TestACleanSyncAfterAPassPinsTheMergedTipWithoutReviewReady(t *testing.T) {
 }
 
 func TestAStuckRoundLoadsAsAwaitingReady(t *testing.T) {
+	t.Parallel()
 	r := newReviewRig(t, "{}")
 	r.commit("a.txt", "mine\n")
 	if err := r.states.Update(filepath.Join(r.path, "state.json"), func(s *state.State) error {
@@ -304,6 +313,7 @@ func TestAStuckRoundLoadsAsAwaitingReady(t *testing.T) {
 }
 
 func TestACleanSyncFromTestOrReviewAfterAPassPinsTheMergedTip(t *testing.T) {
+	t.Parallel()
 	for _, phase := range []domain.Phase{domain.PhaseTest, domain.PhaseReview} {
 		t.Run(string(phase), func(t *testing.T) {
 			r := newReviewRig(t, "{}")
@@ -328,6 +338,7 @@ func TestACleanSyncFromTestOrReviewAfterAPassPinsTheMergedTip(t *testing.T) {
 }
 
 func TestARoundThatIsOnlyStartingIsNotTakenForALostOne(t *testing.T) {
+	t.Parallel()
 	r := newReviewRig(t, "{}")
 	r.commit("a.txt", "mine\n")
 	if err := r.lc.BeginRound("demo", "agent:svc1"); err != nil {
@@ -350,6 +361,7 @@ func TestARoundThatIsOnlyStartingIsNotTakenForALostOne(t *testing.T) {
 }
 
 func TestARoundCancelledByShutdownWaitsForReadyAndKeepsTheLoop(t *testing.T) {
+	t.Parallel()
 	r := newReviewRig(t, `{max_rounds: 3}`)
 	r.commit("a.txt", "mine\n")
 	r.record("svc1", "review.ready", "ready", nil)
@@ -380,6 +392,7 @@ func TestARoundCancelledByShutdownWaitsForReadyAndKeepsTheLoop(t *testing.T) {
 }
 
 func TestACleanSyncWhoseRoundCannotStartTellsTheCoderAndWaits(t *testing.T) {
+	t.Parallel()
 	r := newReviewRig(t, "{}")
 	r.commit("a.txt", "mine\n")
 	r.passRound(1)
@@ -417,6 +430,7 @@ func TestACleanSyncWhoseRoundCannotStartTellsTheCoderAndWaits(t *testing.T) {
 }
 
 func TestASyncAfterALostRoundStartsANewLoopAtRound1(t *testing.T) {
+	t.Parallel()
 	r := newReviewRig(t, `{max_rounds: 3}`)
 	r.commit("a.txt", "mine\n")
 	r.record("svc1", "review.ready", "ready", nil)
@@ -445,6 +459,7 @@ func TestASyncAfterALostRoundStartsANewLoopAtRound1(t *testing.T) {
 }
 
 func TestReviewStaleSaysWhenThePassedCommitIsBehindTheBranch(t *testing.T) {
+	t.Parallel()
 	r := newReviewRig(t, "{}")
 	r.commit("a.txt", "first\n")
 	r.passRound(1)
@@ -480,6 +495,7 @@ func TestReviewStaleSaysWhenThePassedCommitIsBehindTheBranch(t *testing.T) {
 }
 
 func TestInFlightListsTicketsWithAnOperationOrARoundStarting(t *testing.T) {
+	t.Parallel()
 	r := newReviewRig(t, "{}")
 	if got := r.lc.InFlight(); len(got) != 0 {
 		t.Fatalf("an idle manager reports %+v", got)
