@@ -10,10 +10,13 @@ import (
 	"github.com/charlesrobsampson/rig/internal/domain"
 	"github.com/charlesrobsampson/rig/internal/events"
 	"github.com/charlesrobsampson/rig/internal/testkit"
+	"github.com/charlesrobsampson/rig/internal/timeline"
+	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -467,5 +470,186 @@ func TestWaitReviewNewEndsOnlyOnAVerdictReachedAfterTheWaitBegan(t *testing.T) {
 				t.Fatal("--new did not end on the next verdict")
 			}
 		})
+	}
+}
+
+func TestWaitBackoffDoublesUpToThirtySeconds(t *testing.T) {
+	d := waitRetry
+	var got []time.Duration
+	for range 7 {
+		got = append(got, d)
+		d = nextBackoff(d)
+	}
+	want := []time.Duration{time.Second, 2 * time.Second, 4 * time.Second, 8 * time.Second, 16 * time.Second, 30 * time.Second, 30 * time.Second}
+	if fmt.Sprint(got) != fmt.Sprint(want) {
+		t.Errorf("steps = %v, want %v", got, want)
+	}
+}
+
+// restartable is a fake daemon that can be stopped and brought back on the same socket.
+type restartable struct {
+	t       *testing.T
+	home    string
+	tickets string
+
+	mu        sync.Mutex
+	records   []api.JournalRecord
+	gets      int // ticket.get and journal.list calls, one per look
+	subscribe []api.EventsSubscribeParams
+	bus       *events.Bus
+	srv       *daemon.Server
+	served    chan struct{}
+}
+
+func (r *restartable) up() {
+	r.t.Helper()
+	bus := events.NewBus(testkit.NewFakeClock(time.Now()), 0)
+	srv, err := daemon.Listen(daemon.Options{SocketPath: filepath.Join(r.home, "rigd.sock"), PIDPath: filepath.Join(r.home, "rigd.pid"), Version: "test"})
+	if err != nil {
+		r.t.Fatal(err)
+	}
+	srv.Handle(api.MethodTicketGet, func(context.Context, json.RawMessage) (any, error) {
+		return api.TicketGetResult{Summary: api.TicketSummary{ID: "demo", Phase: domain.PhasePlan}}, nil
+	})
+	srv.Handle(api.MethodJournalList, func(context.Context, json.RawMessage) (any, error) {
+		r.mu.Lock()
+		defer r.mu.Unlock()
+		r.gets++
+		return api.JournalListResult{Records: append([]api.JournalRecord(nil), r.records...)}, nil
+	})
+	inner := daemon.NewEventsHandler(bus, daemon.EventsOptions{TicketsDir: r.tickets})
+	srv.HandleStream(api.MethodEventsSubscribe, func(ctx context.Context, raw json.RawMessage, send func(any) error) error {
+		var p api.EventsSubscribeParams
+		json.Unmarshal(raw, &p)
+		r.mu.Lock()
+		r.subscribe = append(r.subscribe, p)
+		r.mu.Unlock()
+		return inner(ctx, raw, send)
+	})
+	served := make(chan struct{})
+	go func() { srv.Serve(context.Background()); close(served) }()
+	r.mu.Lock()
+	r.bus, r.srv, r.served = bus, srv, served
+	r.mu.Unlock()
+}
+
+func (r *restartable) down() {
+	r.mu.Lock()
+	srv, served := r.srv, r.served
+	r.mu.Unlock()
+	srv.Stop()
+	<-served
+}
+
+func (r *restartable) count(f func() int) func() bool {
+	return func() bool { r.mu.Lock(); defer r.mu.Unlock(); return f() > 0 }
+}
+
+func newRestartable(t *testing.T) *restartable {
+	home := rigEnv(t)
+	tickets := t.TempDir()
+	os.MkdirAll(filepath.Join(tickets, "demo"), 0o700)
+	os.WriteFile(filepath.Join(tickets, "demo", "state.json"), []byte("{}"), 0o600)
+	return &restartable{t: t, home: home, tickets: tickets}
+}
+
+func TestWaitSurvivesADaemonRestartResubscribesFromItsSeqAndSeesWhatHappenedAfter(t *testing.T) {
+	r := newRestartable(t)
+	r.up()
+	t.Cleanup(r.down)
+	log := timeline.New(nil)
+	dir := filepath.Join(r.tickets, "demo")
+	entry := func(seq int) {
+		e, err := log.Append(dir, timeline.Entry{Kind: "note"})
+		if err != nil || e.Seq != seq {
+			t.Fatalf("append: %v seq %d", err, e.Seq)
+		}
+		r.mu.Lock()
+		bus := r.bus
+		r.mu.Unlock()
+		bus.Publish(api.EventTimelineEntry, "demo", "", api.TimelineEntryData{Ticket: "demo", Seq: e.Seq})
+	}
+	var once sync.Once
+	spawn := func(context.Context) error { // autostart brings the daemon back
+		once.Do(func() {
+			r.mu.Lock()
+			r.records = []api.JournalRecord{{At: time.Now().Add(time.Hour), Kind: "note", Service: "svc", Text: "after the restart"}}
+			r.mu.Unlock()
+			r.up()
+		})
+		return nil
+	}
+
+	clk := &afterClock{FakeClock: testkit.NewFakeClock(time.Now())}
+	out := make(chan int, 1)
+	var stdout, stderr lockedBuffer
+	go func() {
+		out <- run(context.Background(), []string{"wait", "demo", "--record", "note", "--timeout", "1h"}, &stdout, &stderr, deps{clock: clk, spawner: spawn})
+	}()
+	waitFor(t, "the first look", r.count(func() int { return r.gets }))
+	waitFor(t, "the subscription", func() bool { r.mu.Lock(); defer r.mu.Unlock(); return len(r.subscribe) == 1 })
+	for seq := 1; seq <= 2; seq++ {
+		r.mu.Lock()
+		before := r.gets
+		r.mu.Unlock()
+		entry(seq)
+		waitFor(t, fmt.Sprintf("a look after entry %d", seq), r.count(func() int { return r.gets - before }))
+	}
+
+	r.down() // the daemon goes away under the wait
+	waitFor(t, "the wait to rest before reconnecting", func() bool { return len(clk.asked()) > 1 })
+	clk.Advance(waitRetry)
+	select {
+	case code := <-out:
+		if code != 0 || !strings.Contains(stdout.String(), "after the restart") {
+			t.Fatalf("code %d, stdout %q, stderr %q", code, stdout.String(), stderr.String())
+		}
+	case <-time.After(testkit.WaitLimit):
+		t.Fatalf("the wait did not return the record made after the restart; stderr %q", stderr.String())
+	}
+	if strings.Contains(stderr.String(), "connection lost") {
+		t.Errorf("stderr = %q", stderr.String())
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if len(r.subscribe) != 2 || r.subscribe[1].Since["demo"] != 2 {
+		t.Errorf("subscriptions = %+v, want the second to resume after seq 2", r.subscribe)
+	}
+}
+
+func TestWaitKeepsTryingWhileTheDaemonIsAwayAndFailsOnlyOnItsOwnTimeout(t *testing.T) {
+	r := newRestartable(t)
+	r.up()
+	var spawns atomic.Int32
+	spawn := func(context.Context) error { spawns.Add(1); return nil } // starts, but nothing ever listens
+	clk := &afterClock{FakeClock: testkit.NewFakeClock(time.Now())}
+	out := make(chan int, 1)
+	var stderr lockedBuffer
+	go func() {
+		out <- run(context.Background(), []string{"wait", "demo", "--record", "note", "--timeout", "10m"}, &lockedBuffer{}, &stderr, deps{clock: clk, spawner: spawn})
+	}()
+	waitFor(t, "the subscription", func() bool { r.mu.Lock(); defer r.mu.Unlock(); return len(r.subscribe) == 1 })
+	r.down()
+	waitFor(t, "the wait to rest before reconnecting", func() bool { return len(clk.asked()) > 1 })
+	clk.Advance(waitRetry)
+	waitFor(t, "an attempt to start the daemon", func() bool { return spawns.Load() > 0 })
+	select {
+	case code := <-out:
+		t.Fatalf("the wait ended (code %d, %q) while its timeout had not come", code, stderr.String())
+	default:
+	}
+	guard := time.After(testkit.WaitLimit)
+	for { // the daemon stays away: step the clock until the wait's own timeout ends it
+		select {
+		case <-guard:
+			t.Fatal("the wait never ended on its own timeout")
+		case code := <-out:
+			if code != 1 || !strings.Contains(stderr.String(), "timed out") || strings.Contains(stderr.String(), "connection lost") {
+				t.Fatalf("code %d, stderr %q; want the wait's own timeout", code, stderr.String())
+			}
+			return
+		case <-time.After(20 * time.Millisecond):
+			clk.Advance(time.Minute)
+		}
 	}
 }

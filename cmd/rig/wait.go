@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"sync"
 	"time"
 
 	"github.com/spf13/cobra"
@@ -18,6 +19,88 @@ import (
 
 // waitRetry is how long rig wait lets a broken event stream rest before it subscribes again.
 const waitRetry = time.Second
+
+// waitMaxBackoff caps the rest between attempts to reach a daemon that is away.
+const waitMaxBackoff = 30 * time.Second
+
+// nextBackoff doubles the rest after a failed attempt, up to waitMaxBackoff.
+func nextBackoff(d time.Duration) time.Duration {
+	return min(d*2, waitMaxBackoff)
+}
+
+// lostConnection says whether err is a daemon that went away mid-conversation, which
+// a new connection mends (as opposed to the daemon answering with an error).
+func lostConnection(err error) bool {
+	var e *api.Error
+	return errors.As(err, &e) && e.Code == api.CodeNotRunning
+}
+
+// waitVessel is one daemon a wait watches: a connection for questions, one for the
+// event stream, both replaced when the daemon restarts.
+type waitVessel struct {
+	on   *app
+	ids  []string
+	clk  clock.Clock
+	subC *client.Client
+
+	mu sync.Mutex
+	c  *client.Client
+}
+
+// redial connects again. With rest it lets the connection rest first. A connect that
+// fails is tried again after a growing rest (waitRetry doubling up to waitMaxBackoff)
+// until ctx ends, except an error that waiting cannot mend: the daemon could not be
+// started (see client.IsPermanent), which is returned at once.
+func (v *waitVessel) redial(ctx context.Context, rest bool) (*client.Client, error) {
+	delay := waitRetry
+	for {
+		if rest {
+			select {
+			case <-ctx.Done():
+				return nil, ctx.Err()
+			case <-v.clk.After(delay):
+			}
+			delay = nextBackoff(delay)
+		}
+		rest = true
+		c, err := v.on.connect(ctx, true)
+		if err == nil {
+			return c, nil
+		}
+		if ctx.Err() != nil {
+			return nil, ctx.Err()
+		}
+		if client.IsPermanent(err) {
+			return nil, err
+		}
+	}
+}
+
+// call asks the daemon, and when the connection was lost (the daemon restarted) connects
+// again and asks again.
+func (v *waitVessel) call(ctx context.Context, method string, params, result any) error {
+	for {
+		v.mu.Lock()
+		c := v.c
+		v.mu.Unlock()
+		err := c.Call(ctx, method, params, result)
+		if err == nil || !lostConnection(err) || ctx.Err() != nil {
+			return err
+		}
+		next, rerr := v.redial(ctx, false)
+		if rerr != nil {
+			return rerr
+		}
+		v.mu.Lock()
+		if v.c == c { // another look may have replaced it already
+			v.c = next
+		} else {
+			next.Close()
+		}
+		v.mu.Unlock()
+		c.Close()
+	}
+}
 
 type waitResult struct {
 	// Ticket is the ticket that matched, as it was named ("t1" or "osmo/t1").
@@ -69,18 +152,19 @@ vessel, so one wait can watch several: rig wait osmo/t14 jybe/j02 --review passe
 			// and one more for its event stream.
 			type target struct {
 				label, id string
-				c         *client.Client
+				v         *waitVessel
 			}
-			type vessel struct {
-				on      *app
-				ids     []string
-				c, subC *client.Client
+			clk := a.deps.clock
+			if clk == nil {
+				clk = clock.Real()
 			}
 			var targets []target
-			vessels := map[string]*vessel{}
+			vessels := map[string]*waitVessel{}
 			defer func() {
 				for _, v := range vessels {
+					v.mu.Lock()
 					v.c.Close()
+					v.mu.Unlock()
 					v.subC.Close()
 				}
 			}()
@@ -91,7 +175,7 @@ vessel, so one wait can watch several: rig wait osmo/t14 jybe/j02 --review passe
 				}
 				v, ok := vessels[on.configPath]
 				if !ok {
-					v = &vessel{on: on}
+					v = &waitVessel{on: on, clk: clk}
 					if v.c, err = on.connect(cmd.Context(), true); err != nil {
 						return err
 					}
@@ -101,11 +185,7 @@ vessel, so one wait can watch several: rig wait osmo/t14 jybe/j02 --review passe
 					}
 				}
 				v.ids = append(v.ids, id)
-				targets = append(targets, target{label: arg, id: id, c: v.c})
-			}
-			clk := a.deps.clock
-			if clk == nil {
-				clk = clock.Real()
+				targets = append(targets, target{label: arg, id: id, v: v})
 			}
 			since := clk.Now()
 			deadline := clk.After(timeout)
@@ -115,15 +195,42 @@ vessel, so one wait can watch several: rig wait osmo/t14 jybe/j02 --review passe
 			// whatever happened before it is in the state the look reads.
 			ctx, cancel := context.WithCancel(cmd.Context())
 			defer cancel()
+			// The wait's own timeout is the only thing that ends an attempt to reach a daemon
+			// that is away: it cancels everything and is reported as a timeout.
+			timedOut := make(chan struct{})
+			go func() {
+				select {
+				case <-deadline:
+					close(timedOut)
+					cancel()
+				case <-ctx.Done():
+				}
+			}()
+			ended := func(err error) error {
+				select {
+				case <-timedOut:
+					return fmt.Errorf("timed out after %s", timeout)
+				default:
+					return err
+				}
+			}
 			wake := make(chan struct{}, 1)
 			failed := make(chan error, len(vessels))
 			ready := make(chan struct{}, len(vessels))
 			for _, v := range vessels {
-				go func(v *vessel) {
+				go func(v *waitVessel) {
 					c, first := v.subC, true
 					defer func() { c.Close() }() // whichever connection is current when it ends
+					seen := map[string]int{}     // the last timeline entry seen per ticket, to resubscribe from
 					for {
-						err := c.Stream(ctx, api.MethodEventsSubscribe, api.EventsSubscribeParams{Tickets: v.ids}, func(raw json.RawMessage) error {
+						params := api.EventsSubscribeParams{Tickets: v.ids}
+						if len(seen) > 0 {
+							params.Since = map[string]int{}
+							for id, seq := range seen {
+								params.Since[id] = seq
+							}
+						}
+						err := c.Stream(ctx, api.MethodEventsSubscribe, params, func(raw json.RawMessage) error {
 							var ev api.Event
 							if err := json.Unmarshal(raw, &ev); err != nil {
 								return err
@@ -140,6 +247,12 @@ vessel, so one wait can watch several: rig wait osmo/t14 jybe/j02 --review passe
 									}
 								}
 							case api.EventTimelineEntry, api.EventReviewUpdated, api.EventPhaseChanged, api.EventPhaseRequested, api.EventAgentRecord:
+								if ev.Type == api.EventTimelineEntry {
+									var d api.TimelineEntryData
+									if json.Unmarshal(ev.Data, &d) == nil && d.Seq > seen[ev.Ticket] {
+										seen[ev.Ticket] = d.Seq
+									}
+								}
 								// A timeline entry can come a moment before the state change it
 								// records (a round closes, then the status becomes fixing), and a
 								// failed timeline write makes none; the events published after the
@@ -159,16 +272,19 @@ vessel, so one wait can watch several: rig wait osmo/t14 jybe/j02 --review passe
 							failed <- err // never became live
 							return
 						}
-						select {
-						case <-ctx.Done():
+						var apiErr *api.Error
+						if errors.As(err, &apiErr) && (apiErr.Code == api.CodeNotFound || apiErr.Code == api.CodeInvalid) {
+							failed <- err // the daemon is there and refuses: waiting will not mend it
 							return
-						case <-clk.After(waitRetry):
 						}
-						// The daemon may have restarted: a new connection, and a look at the state.
+						// The daemon may have restarted: rest, then a new connection (retried with
+						// backoff while the daemon is away) and a subscription from where it was.
 						c.Close() // c stays the closed one if the connect fails; Close twice is harmless
-						next, cerr := v.on.connect(ctx, true)
+						next, cerr := v.redial(ctx, true)
 						if cerr != nil {
-							failed <- cerr
+							if ctx.Err() == nil {
+								failed <- cerr
+							}
 							return
 						}
 						c = next
@@ -181,15 +297,15 @@ vessel, so one wait can watch several: rig wait osmo/t14 jybe/j02 --review passe
 				case err := <-failed:
 					return err
 				case <-ctx.Done():
-					return ctx.Err()
+					return ended(ctx.Err())
 				}
 			}
 			for {
 				var res waitResult
 				for _, tg := range targets {
 					var t api.TicketGetResult
-					if err := tg.c.Call(cmd.Context(), api.MethodTicketGet, api.TicketGetParams{ID: tg.id}, &t); err != nil {
-						return err
+					if err := tg.v.call(ctx, api.MethodTicketGet, api.TicketGetParams{ID: tg.id}, &t); err != nil {
+						return ended(err)
 					}
 					res = waitResult{Ticket: tg.label, Summary: t.Summary}
 					s := t.Summary
@@ -208,8 +324,8 @@ vessel, so one wait can watch several: rig wait osmo/t14 jybe/j02 --review passe
 							break
 						}
 						var j api.JournalListResult
-						if err := tg.c.Call(cmd.Context(), api.MethodJournalList, api.JournalListParams{Ticket: tg.id, Kind: kind}, &j); err != nil {
-							return err
+						if err := tg.v.call(ctx, api.MethodJournalList, api.JournalListParams{Ticket: tg.id, Kind: kind}, &j); err != nil {
+							return ended(err)
 						}
 						for i := range j.Records {
 							if !j.Records[i].At.Before(since) {
@@ -248,7 +364,7 @@ vessel, so one wait can watch several: rig wait osmo/t14 jybe/j02 --review passe
 				select {
 				case <-cmd.Context().Done():
 					return cmd.Context().Err()
-				case <-deadline:
+				case <-timedOut:
 					return fmt.Errorf("timed out after %s", timeout)
 				case err := <-failed:
 					return err

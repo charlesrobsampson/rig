@@ -553,3 +553,19 @@ func TestANewDaemonCanListenTheMomentStopReturns(t *testing.T) {
 		next.Stop()
 	}
 }
+
+func TestOnlyAFailureToStartOrUseTheDaemonIsPermanent(t *testing.T) {
+	sock := filepath.Join(shortDir(t), "rigd.sock")
+	_, err := client.Connect(context.Background(), client.Options{SocketPath: sock})
+	if err == nil || client.IsPermanent(err) {
+		t.Fatalf("no daemon and no spawner: err = %v, want a transient not-running error", err)
+	}
+	_, err = client.Connect(context.Background(), client.Options{SocketPath: sock, Spawner: func(context.Context) error { return errors.New("no such binary") }})
+	if err == nil || !client.IsPermanent(err) || !strings.Contains(err.Error(), "no such binary") {
+		t.Fatalf("a spawner that fails: err = %v, want a permanent error naming the cause", err)
+	}
+	var apiErr *api.Error
+	if !errors.As(err, &apiErr) || apiErr.Code != api.CodeUnavailable {
+		t.Errorf("a permanent error must still read as an api error, got %v", err)
+	}
+}
