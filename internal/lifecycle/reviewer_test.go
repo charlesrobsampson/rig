@@ -136,6 +136,7 @@ func finding(id, severity, what string) map[string]any {
 }
 
 func TestAReviewRoundGivesTheReviewerAPinnedCopyOfTheCodersCommit(t *testing.T) {
+	t.Parallel()
 	r := newReviewRig(t, "{copy: [node_modules]}")
 	os.MkdirAll(filepath.Join(r.coder, "node_modules", "left-pad"), 0o755)
 	os.WriteFile(filepath.Join(r.coder, "node_modules", "left-pad", "index.js"), []byte("module.exports = 1\n"), 0o644)
@@ -198,6 +199,7 @@ func TestAReviewRoundGivesTheReviewerAPinnedCopyOfTheCodersCommit(t *testing.T) 
 }
 
 func TestFindingsGoToTheCoderAndTheNextRoundStartsFresh(t *testing.T) {
+	t.Parallel()
 	r := newReviewRig(t, "{}")
 	r.commit("a.txt", "first\n")
 	r.record("svc1", "review.ready", "done", nil)
@@ -257,6 +259,7 @@ func TestFindingsGoToTheCoderAndTheNextRoundStartsFresh(t *testing.T) {
 }
 
 func TestTheLoopStopsForAPersonAtACapOrADispute(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		name, review string
 		reply        map[string]string
@@ -310,6 +313,7 @@ func TestTheLoopStopsForAPersonAtACapOrADispute(t *testing.T) {
 }
 
 func TestReadyIsRefusedWithUncommittedWorkOrOutsideImplement(t *testing.T) {
+	t.Parallel()
 	r := newReviewRig(t, "{}")
 	os.WriteFile(filepath.Join(r.coder, "loose.txt"), []byte("x"), 0o644)
 	if err := r.record("svc1", "review.ready", "", nil); err == nil || !strings.Contains(r.last("svc1"), "uncommitted") {
@@ -330,6 +334,7 @@ func TestReadyIsRefusedWithUncommittedWorkOrOutsideImplement(t *testing.T) {
 }
 
 func TestAPersonDecidesAndABackwardMoveStartsANewLoop(t *testing.T) {
+	t.Parallel()
 	r := newReviewRig(t, "{}")
 	r.commit("a.txt", "first\n")
 	r.record("svc1", "review.ready", "", nil)
@@ -354,6 +359,7 @@ func TestAPersonDecidesAndABackwardMoveStartsANewLoop(t *testing.T) {
 }
 
 func TestStoppingTheTicketRemovesTheReviewer(t *testing.T) {
+	t.Parallel()
 	r := newReviewRig(t, "{}")
 	r.commit("a.txt", "first\n")
 	r.record("svc1", "review.ready", "", nil)
@@ -381,6 +387,7 @@ func TestStoppingTheTicketRemovesTheReviewer(t *testing.T) {
 }
 
 func TestStoppingForgetsTheReviewersContainerAndLeavesNothingRunning(t *testing.T) {
+	t.Parallel()
 	r := newReviewRig(t, "{}")
 	r.commit("a.txt", "first\n")
 	r.record("svc1", "review.ready", "", nil)
@@ -399,6 +406,7 @@ func TestStoppingForgetsTheReviewersContainerAndLeavesNothingRunning(t *testing.
 }
 
 func TestTheReviewerIsToldWhatPeopleToldTheCoder(t *testing.T) {
+	t.Parallel()
 	r := newReviewRig(t, "{}")
 	log := `{"at":"2026-11-25T08:00:00Z","service":"svc1","from":"human","text":"Use a cap of 74 KB, not chunking; the card is out of date.","delivered":true}
 {"at":"2026-11-25T08:00:01Z","service":"svc1","from":"rig","text":"This ticket moved from plan to implement.","delivered":true}
@@ -428,6 +436,7 @@ func TestTheReviewerIsToldWhatPeopleToldTheCoder(t *testing.T) {
 }
 
 func TestSyncMergesAMovedBaseAndStartsAReviewRound(t *testing.T) {
+	t.Parallel()
 	r := newReviewRig(t, "{}")
 	r.commit("a.txt", "mine\n")
 	if got := r.lc.BaseStatus(ctx, r.ticketDef(), r.state("demo")); len(got) != 0 {
@@ -462,6 +471,7 @@ func TestSyncMergesAMovedBaseAndStartsAReviewRound(t *testing.T) {
 }
 
 func TestSyncLeavesAConflictToTheCoder(t *testing.T) {
+	t.Parallel()
 	r := newReviewRig(t, "{}")
 	r.commit("shared.txt", "mine\n")
 	r.repo.Commit("shared.txt", "theirs\n", "the same file changes on main")
@@ -497,6 +507,7 @@ func (r *reviewRig) ticketDef() domain.Ticket {
 }
 
 func TestSyncingATicketInReviewSendsItBackToImplement(t *testing.T) {
+	t.Parallel()
 	r := newReviewRig(t, "{}")
 	r.commit("a.txt", "mine\n")
 	if _, err := r.lc.ReviewerDecide(ctx, api.ReviewerDecideParams{Ticket: "demo", Outcome: "pass", Reason: "checked by hand"}); err != nil {
@@ -515,6 +526,7 @@ func TestSyncingATicketInReviewSendsItBackToImplement(t *testing.T) {
 }
 
 func TestTouchedListsCommittedAndUncommittedWorkAndSkipsDoneTickets(t *testing.T) {
+	t.Parallel()
 	r := newReviewRig(t, "{}")
 	if got := r.lc.Touched(ctx, r.ticketDef(), r.state("demo")); len(got) != 0 {
 		t.Fatalf("a fresh ticket touched %+v", got)
@@ -542,6 +554,7 @@ func TestTouchedListsCommittedAndUncommittedWorkAndSkipsDoneTickets(t *testing.T
 }
 
 func TestARoundHasOneVerdictAndASecondIsRefused(t *testing.T) {
+	t.Parallel()
 	r := newReviewRig(t, "{}")
 	r.commit("a.txt", "first\n")
 	r.record("svc1", "review.ready", "", nil)
@@ -560,6 +573,7 @@ func TestARoundHasOneVerdictAndASecondIsRefused(t *testing.T) {
 }
 
 func TestAPassIsRefusedWithAnOpenBlockingFinding(t *testing.T) {
+	t.Parallel()
 	r := newReviewRig(t, "{}")
 	r.commit("a.txt", "first\n")
 	r.record("svc1", "review.ready", "", nil)
@@ -573,6 +587,7 @@ func TestAPassIsRefusedWithAnOpenBlockingFinding(t *testing.T) {
 }
 
 func TestALostRoundCountedAgainKeepsItsFindings(t *testing.T) {
+	t.Parallel()
 	r := newReviewRig(t, "{}")
 	r.commit("a.txt", "first\n")
 	r.record("svc1", "review.ready", "", nil)
@@ -598,6 +613,7 @@ func TestALostRoundCountedAgainKeepsItsFindings(t *testing.T) {
 }
 
 func TestAnAnsweredQuestionLetsTheNextReadyStartTheNextRound(t *testing.T) {
+	t.Parallel()
 	r := newReviewRig(t, "{}")
 	r.commit("a.txt", "first\n")
 	r.record("svc1", "review.ready", "", nil)
@@ -633,6 +649,7 @@ func (r *reviewRig) restarted() *lifecycle.Manager {
 }
 
 func TestAVerdictStaysTheRoundsOnlyOneAfterARestartOrAStateReset(t *testing.T) {
+	t.Parallel()
 	r := newReviewRig(t, "{}")
 	r.commit("a.txt", "first\n")
 	r.record("svc1", "review.ready", "", nil)
@@ -655,6 +672,7 @@ func TestAVerdictStaysTheRoundsOnlyOneAfterARestartOrAStateReset(t *testing.T) {
 }
 
 func TestAMessageBeforeTheStopOrUndeliveredOrFromRigDoesNotAnswer(t *testing.T) {
+	t.Parallel()
 	r := newReviewRig(t, "{}")
 	r.commit("a.txt", "first\n")
 	r.record("svc1", "review.ready", "", nil)
@@ -685,6 +703,7 @@ func TestAMessageBeforeTheStopOrUndeliveredOrFromRigDoesNotAnswer(t *testing.T) 
 }
 
 func TestARefusedVerdictForAnotherRoundDoesNotUseUpTheRoundsVerdict(t *testing.T) {
+	t.Parallel()
 	r := newReviewRig(t, "{}")
 	r.commit("a.txt", "first\n")
 	r.record("svc1", "review.ready", "", nil)

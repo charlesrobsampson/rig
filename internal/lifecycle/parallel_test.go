@@ -12,6 +12,7 @@ import (
 // Two tickets of one repository, each with the same service and the same sidecar names,
 // must run side by side without sharing or colliding on anything.
 func TestTwoTicketsOfTheSameServiceRunSideBySide(t *testing.T) {
+	t.Parallel()
 	f, dk, _ := serviceFixture(t, nil)
 	dk.AddImage("postgres:16")
 	repo := testkit.NewRepo(t) // one repository behind both tickets

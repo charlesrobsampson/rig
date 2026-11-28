@@ -52,6 +52,7 @@ func mountSet(c docker.ContainerInfo) []string {
 }
 
 func TestTheAgentContainerHoldsOnlyWhatTheAgentNeeds(t *testing.T) {
+	t.Parallel()
 	f, dk, _ := agentsFixture(t, nil)
 	repo := testkit.NewRepo(t)
 	path := f.create("demo", repo)
@@ -196,6 +197,7 @@ func TestTheContainerCarriesNoCredentialsFromTheHost(t *testing.T) {
 }
 
 func TestAHostLoginProfileCannotWorkInAContainer(t *testing.T) {
+	t.Parallel()
 	f, dk, term := agentsFixture(t, func(o *lifecycle.Options) {
 		o.Global.Auth = config.Auth{Profiles: map[string]config.AuthProfile{"mine": {Type: domain.AuthHostLogin}}}
 	})
@@ -219,6 +221,7 @@ func TestAHostLoginProfileCannotWorkInAContainer(t *testing.T) {
 }
 
 func TestTheAgentImageBuildsOnTheServicesOwnImageOrTheConfiguredBase(t *testing.T) {
+	t.Parallel()
 	t.Run("a service with a Dockerfile", func(t *testing.T) {
 		f, dk, _ := agentsFixture(t, nil)
 		repo := testkit.NewRepo(t)
@@ -255,6 +258,7 @@ func TestTheAgentImageBuildsOnTheServicesOwnImageOrTheConfiguredBase(t *testing.
 }
 
 func TestHostModeKeepsTheOldPathWithALoudWarning(t *testing.T) {
+	t.Parallel()
 	f, dk, term := agentsFixture(t, nil)
 	f.create("demo", testkit.NewRepo(t))
 	res := f.mustStart("demo", domain.SandboxHost)
@@ -271,6 +275,7 @@ func TestHostModeKeepsTheOldPathWithALoudWarning(t *testing.T) {
 }
 
 func TestAContainerAgentSurvivesRepeatedStartsAndRelaunches(t *testing.T) {
+	t.Parallel()
 	f, dk, term := agentsFixture(t, nil)
 	f.create("demo", testkit.NewRepo(t))
 	first := f.mustStart("demo", domain.SandboxContainer).Agents[0]
@@ -289,6 +294,7 @@ func TestAContainerAgentSurvivesRepeatedStartsAndRelaunches(t *testing.T) {
 }
 
 func TestTheAgentContainerHasAnInitAndTheConfiguredProcessLimit(t *testing.T) {
+	t.Parallel()
 	f, dk, _ := agentsFixture(t, func(o *lifecycle.Options) { o.Global.Docker.AgentPidsLimit = 1234 })
 	f.create("demo", testkit.NewRepo(t))
 	f.mustStart("demo", domain.SandboxContainer)
@@ -302,6 +308,7 @@ func TestTheAgentContainerHasAnInitAndTheConfiguredProcessLimit(t *testing.T) {
 }
 
 func TestStartRecreatesARunningContainerWithoutInitOrWithAnotherLimitAndKeepsTheCheckout(t *testing.T) {
+	t.Parallel()
 	for _, tt := range []struct {
 		name      string
 		init      bool
@@ -351,6 +358,7 @@ func TestStartRecreatesARunningContainerWithoutInitOrWithAnotherLimitAndKeepsThe
 }
 
 func TestStopRemovesTheAgentContainerBeforeTheCheckout(t *testing.T) {
+	t.Parallel()
 	f, dk, term := agentsFixture(t, nil)
 	f.create("demo", testkit.NewRepo(t))
 	res := f.mustStart("demo", domain.SandboxContainer)
@@ -375,6 +383,7 @@ func TestStopRemovesTheAgentContainerBeforeTheCheckout(t *testing.T) {
 }
 
 func TestNoAgentIsStartedForAContainerServiceWithoutDocker(t *testing.T) {
+	t.Parallel()
 	f, term := agentFixture(t, nil) // terminal only
 	f.create("demo", testkit.NewRepo(t))
 	a := f.mustStart("demo", domain.SandboxContainer).Agents[0]

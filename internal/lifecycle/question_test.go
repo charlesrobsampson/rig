@@ -26,6 +26,7 @@ func (f *fixture) summary(id string) api.TicketSummary {
 }
 
 func TestAQuestionShowsOnTheSummaryUntilAPersonAnswersTheServiceThatAsked(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, domain.SandboxHost)
 	path := f.create("demo", testkit.NewRepo(t), testkit.NewRepo(t))
 
@@ -70,6 +71,7 @@ func TestAQuestionShowsOnTheSummaryUntilAPersonAnswersTheServiceThatAsked(t *tes
 }
 
 func TestABlankQuestionOrOneFromANonServiceIsRefused(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, domain.SandboxHost)
 	f.create("demo", testkit.NewRepo(t))
 	if err := f.lc.AskQuestion("demo", "svc1", "   "); err == nil {
@@ -88,6 +90,7 @@ func (f *fixture) rework(id, finding, lens string) (api.TransitionResult, error)
 }
 
 func TestReworkFromTestReviewAndPushMovesBackTellsTheCoderAndRecordsTheMiss(t *testing.T) {
+	t.Parallel()
 	for _, from := range []domain.Phase{domain.PhaseTest, domain.PhaseReview, domain.PhasePush} {
 		for _, lens := range []string{"security", ""} {
 			t.Run(string(from)+"/"+lens, func(t *testing.T) {
@@ -139,6 +142,7 @@ func TestReworkFromTestReviewAndPushMovesBackTellsTheCoderAndRecordsTheMiss(t *t
 }
 
 func TestReworkIsRefusedFromPlanImplementAndDoneAndRecordsNothing(t *testing.T) {
+	t.Parallel()
 	for _, from := range []domain.Phase{domain.PhasePlan, domain.PhaseImplement, domain.PhaseDone} {
 		t.Run(string(from), func(t *testing.T) {
 			f := newFixture(t, domain.SandboxHost)
@@ -161,6 +165,7 @@ func TestReworkIsRefusedFromPlanImplementAndDoneAndRecordsNothing(t *testing.T) 
 }
 
 func TestReworkNeedsAFindingAndNamesTheReviewedServiceOfAReviewedTicket(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, domain.SandboxHost)
 	path := f.create("demo", testkit.NewRepo(t), testkit.NewRepo(t))
 	f.advanceTo("demo", domain.PhaseTest)
@@ -182,6 +187,7 @@ func TestReworkNeedsAFindingAndNamesTheReviewedServiceOfAReviewedTicket(t *testi
 }
 
 func TestAnAnswerThatCannotBeRecordedIsReturned(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, domain.SandboxHost)
 	if err := f.lc.AnswerQuestion("nope", "svc1"); err == nil {
 		t.Error("an unknown ticket was silently ignored")

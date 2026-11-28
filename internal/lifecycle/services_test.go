@@ -20,15 +20,19 @@ import (
 )
 
 type probeFn struct {
-	mu      sync.Mutex
-	healthy bool
-	urls    []string
+	mu        sync.Mutex
+	healthy   bool
+	healthyAt int // when > 0, the probe turns healthy at this call number
+	urls      []string
 }
 
 func (p *probeFn) probe(_ context.Context, url string) bool {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	p.urls = append(p.urls, url)
+	if p.healthyAt > 0 && len(p.urls) >= p.healthyAt {
+		p.healthy = true
+	}
 	return p.healthy
 }
 
@@ -83,6 +87,7 @@ func containerByService(res api.TicketStartResult) map[string]api.ServiceContain
 }
 
 func TestAServiceRunsInAContainerWithItsCheckoutEnvAndPort(t *testing.T) {
+	t.Parallel()
 	f, dk, probe := serviceFixture(t, nil)
 	repo := testkit.NewRepo(t)
 	path := f.create("demo", repo)
@@ -149,6 +154,7 @@ func contains(list []string, s string) bool {
 }
 
 func TestServiceStatusEventsAreAnnounced(t *testing.T) {
+	t.Parallel()
 	f, _, _ := serviceFixture(t, nil)
 	repo := testkit.NewRepo(t)
 	withService(t, f.create("demo", repo), repo, true, apiService)
@@ -168,6 +174,7 @@ func TestServiceStatusEventsAreAnnounced(t *testing.T) {
 }
 
 func TestStartingAgainKeepsARunningServiceAndReplacesAStoppedOne(t *testing.T) {
+	t.Parallel()
 	f, dk, _ := serviceFixture(t, nil)
 	repo := testkit.NewRepo(t)
 	withService(t, f.create("demo", repo), repo, true, apiService)
@@ -189,6 +196,7 @@ func TestStartingAgainKeepsARunningServiceAndReplacesAStoppedOne(t *testing.T) {
 }
 
 func TestAMissingDockerfileFailsBeforeAnythingIsCreated(t *testing.T) {
+	t.Parallel()
 	f, dk, _ := serviceFixture(t, nil)
 	repo := testkit.NewRepo(t)
 	withService(t, f.create("demo", repo), repo, false, apiService) // the repo has no Dockerfile
@@ -211,6 +219,7 @@ func TestAMissingDockerfileFailsBeforeAnythingIsCreated(t *testing.T) {
 }
 
 func TestBadServiceSettingsAreRefusedUpFront(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name, extra, want string
 	}{
@@ -234,6 +243,7 @@ func TestBadServiceSettingsAreRefusedUpFront(t *testing.T) {
 }
 
 func TestAServiceWithAStartCommandButNoDockerfileIsReported(t *testing.T) {
+	t.Parallel()
 	f, dk, _ := serviceFixture(t, nil)
 	repo := testkit.NewRepo(t)
 	withService(t, f.create("demo", repo), repo, false, `start: "bun dev"`)
@@ -248,6 +258,7 @@ func TestAServiceWithAStartCommandButNoDockerfileIsReported(t *testing.T) {
 }
 
 func TestAnUnhealthyServiceIsAnErrorWithItsLastLogLines(t *testing.T) {
+	t.Parallel()
 	f, dk, probe := serviceFixture(t, nil)
 	probe.set(false)
 	repo := testkit.NewRepo(t)
@@ -274,6 +285,7 @@ func TestAnUnhealthyServiceIsAnErrorWithItsLastLogLines(t *testing.T) {
 }
 
 func TestAServiceThatExitsDuringStartupIsAnError(t *testing.T) {
+	t.Parallel()
 	f, dk, probe := serviceFixture(t, func(o *lifecycle.Options) { o.ServiceStartTimeout = 5 * time.Second })
 	probe.set(false)
 	repo := testkit.NewRepo(t)
@@ -286,11 +298,14 @@ func TestAServiceThatExitsDuringStartupIsAnError(t *testing.T) {
 }
 
 func TestHealthFlipsAreReflectedInTheStatus(t *testing.T) {
+	t.Parallel()
 	f, _, probe := serviceFixture(t, func(o *lifecycle.Options) { o.ServiceStartTimeout = 5 * time.Second })
 	probe.set(false)
+	probe.mu.Lock()
+	probe.healthyAt = 3 // unhealthy for the first two probes, then healthy: no real wait
+	probe.mu.Unlock()
 	repo := testkit.NewRepo(t)
 	withService(t, f.create("demo", repo), repo, true, apiService)
-	go func() { time.Sleep(50 * time.Millisecond); probe.set(true) }()
 	c := containerByService(f.mustStart("demo", domain.SandboxContainer))["svc1"]
 	if !c.Running || c.Error != "" || f.state("demo").Services["svc1"].Status != domain.ServiceRunning {
 		t.Errorf("a service that became healthy later: %+v", c)
@@ -298,6 +313,7 @@ func TestHealthFlipsAreReflectedInTheStatus(t *testing.T) {
 }
 
 func TestAServiceWithoutAHealthcheckNeedsToStayUp(t *testing.T) {
+	t.Parallel()
 	f, dk, _ := serviceFixture(t, nil)
 	repo := testkit.NewRepo(t)
 	withService(t, f.create("demo", repo), repo, true, "build: {dockerfile: Dockerfile}\n      start: \"./run\"")
@@ -311,6 +327,7 @@ func TestAServiceWithoutAHealthcheckNeedsToStayUp(t *testing.T) {
 }
 
 func TestOneFailingServiceDoesNotStopTheOthers(t *testing.T) {
+	t.Parallel()
 	f, dk, probe := serviceFixture(t, nil)
 	r1, r2 := testkit.NewRepo(t), testkit.NewRepo(t)
 	path := f.create("demo", r1, r2)
@@ -331,6 +348,7 @@ func TestOneFailingServiceDoesNotStopTheOthers(t *testing.T) {
 }
 
 func TestSecretsReachTheServiceEnvironmentOnly(t *testing.T) {
+	t.Parallel()
 	f, dk, _ := serviceFixture(t, func(o *lifecycle.Options) {
 		o.Secrets = func(names []string) (map[string]string, error) {
 			return map[string]string{"DB_PASSWORD": "sentinel-pw"}, nil
@@ -364,6 +382,7 @@ func TestSecretsReachTheServiceEnvironmentOnly(t *testing.T) {
 }
 
 func TestStopRemovesTheServiceContainerAndFreesItsPort(t *testing.T) {
+	t.Parallel()
 	f, dk, _ := serviceFixture(t, nil)
 	repo := testkit.NewRepo(t)
 	withService(t, f.create("demo", repo), repo, true, apiService)
@@ -387,6 +406,7 @@ func TestStopRemovesTheServiceContainerAndFreesItsPort(t *testing.T) {
 }
 
 func TestAServicesPortSurvivesADaemonRestart(t *testing.T) {
+	t.Parallel()
 	f, dk, _ := serviceFixture(t, nil)
 	repo := testkit.NewRepo(t)
 	withService(t, f.create("demo", repo), repo, true, apiService)

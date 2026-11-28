@@ -89,6 +89,7 @@ func TestAHostAgentWithACredentialProfileGetsItsOwnTrustedConfig(t *testing.T) {
 }
 
 func TestAHostLoginAgentKeepsTheUsersOwnConfig(t *testing.T) {
+	t.Parallel()
 	f, term := agentFixture(t, withAuth(config.AuthProfile{Type: domain.AuthHostLogin}))
 	path := f.create("demo", testkit.NewRepo(t))
 	useAuth(t, path)
@@ -131,6 +132,7 @@ func TestAContainerAgentGetsItsOwnTrustedConfig(t *testing.T) {
 // Claude Code keys trust by the real path; a tickets directory reached through a
 // symlink (as /tmp and /var are on macOS) must still be trusted where Claude looks.
 func TestTrustIsForTheRealPathsWhenTheTicketsDirectoryIsALink(t *testing.T) {
+	t.Parallel()
 	var link string
 	f, term := agentFixture(t, func(o *lifecycle.Options) {
 		withAuth(config.AuthProfile{Type: domain.AuthOAuthToken, Secrets: []string{"WORK_TOKEN"}})(o)
@@ -179,6 +181,7 @@ func useAgentConfig(t *testing.T, ticketPath string, dirs ...string) {
 }
 
 func TestAContainerAgentGetsItsAgentConfigReadOnly(t *testing.T) {
+	t.Parallel()
 	f, dk, _ := agentsFixture(t, withAuth(config.AuthProfile{Type: domain.AuthOAuthToken, Secrets: []string{"WORK_TOKEN"}}))
 	path := f.create("demo", testkit.NewRepo(t))
 	useAuth(t, path)
@@ -224,6 +227,7 @@ func TestAHostAgentGetsItsAgentConfig(t *testing.T) {
 }
 
 func TestBadAgentConfigIsRefusedBeforeAnythingStarts(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		name    string
 		sandbox domain.Sandbox
@@ -263,6 +267,7 @@ func TestBadAgentConfigIsRefusedBeforeAnythingStarts(t *testing.T) {
 }
 
 func TestEachServiceGetsItsOwnAgentConfigAndModel(t *testing.T) {
+	t.Parallel()
 	f, _, term := agentsFixture(t, withAuth(config.AuthProfile{Type: domain.AuthOAuthToken, Secrets: []string{"WORK_TOKEN"}}))
 	path := f.create("demo", testkit.NewRepo(t), testkit.NewRepo(t))
 	agree(t, path)

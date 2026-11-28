@@ -41,6 +41,7 @@ func (r *reviewRig) verdictPass(round int) {
 }
 
 func TestAfterASyncAPassingRoundReturnsTheTicketToItsPhase(t *testing.T) {
+	t.Parallel()
 	for _, from := range []domain.Phase{domain.PhaseTest, domain.PhaseReview} {
 		t.Run(string(from), func(t *testing.T) {
 			r := passedTicketIn(t, from)
@@ -82,6 +83,7 @@ func TestAfterASyncAPassingRoundReturnsTheTicketToItsPhase(t *testing.T) {
 }
 
 func TestAPersonsMoveBetweenSyncAndPassCancelsTheReturn(t *testing.T) {
+	t.Parallel()
 	r := passedTicketIn(t, domain.PhaseTest)
 	r.syncAfterMainMoves()
 	r.mustSet("demo", domain.PhasePlan, "rethink")
@@ -98,6 +100,7 @@ func TestAPersonsMoveBetweenSyncAndPassCancelsTheReturn(t *testing.T) {
 }
 
 func TestASyncFromImplementOrWithoutAReviewRecordsNoReturn(t *testing.T) {
+	t.Parallel()
 	r := newReviewRig(t, "{}")
 	r.commit("a.txt", "mine\n")
 	r.repo.Commit("other.txt", "theirs\n", "main moves on")
@@ -133,6 +136,7 @@ func (r *reviewRig) roundWithFinding(file string) {
 }
 
 func TestAQuestionStopsTheLoopWithoutUsingARound(t *testing.T) {
+	t.Parallel()
 	r := newReviewRig(t, "{max_rounds: 3}")
 	r.roundWithFinding("a.txt")
 	r.roundWithFinding("b.txt")
@@ -170,6 +174,7 @@ func TestAQuestionStopsTheLoopWithoutUsingARound(t *testing.T) {
 }
 
 func TestTheCapStillHoldsAfterAQuestion(t *testing.T) {
+	t.Parallel()
 	r := newReviewRig(t, "{max_rounds: 1}")
 	r.roundWithFinding("a.txt")
 	r.record("svc1", "review.reply", "", map[string]string{"id": "F1", "status": "question", "reason": "which?"})
@@ -186,6 +191,7 @@ func TestTheCapStillHoldsAfterAQuestion(t *testing.T) {
 }
 
 func TestOtherRepliesAndStopsStartANewLoopAsBefore(t *testing.T) {
+	t.Parallel()
 	r := newReviewRig(t, "{}")
 	r.roundWithFinding("a.txt")
 	r.record("svc1", "review.reply", "", map[string]string{"id": "F1", "status": "fixed"})
@@ -201,6 +207,7 @@ func TestOtherRepliesAndStopsStartANewLoopAsBefore(t *testing.T) {
 }
 
 func TestADisagreeStopsAsBeforeAndIsNotAQuestion(t *testing.T) {
+	t.Parallel()
 	r := newReviewRig(t, "{}")
 	r.roundWithFinding("a.txt")
 	r.record("svc1", "review.reply", "", map[string]string{"id": "F1", "status": "disagree", "reason": "cannot happen"})
@@ -216,6 +223,7 @@ func TestADisagreeStopsAsBeforeAndIsNotAQuestion(t *testing.T) {
 }
 
 func TestAQuestionOutsideFixingChangesNothing(t *testing.T) {
+	t.Parallel()
 	r := newReviewRig(t, "{}")
 	r.commit("a.txt", "x\n")
 	r.record("svc1", "review.ready", "", nil) // round 1 is reviewing

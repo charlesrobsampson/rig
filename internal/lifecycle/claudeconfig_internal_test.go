@@ -7,6 +7,7 @@ import (
 )
 
 func TestOnlyPathsInsideTheTicketsDirectoryAreTrusted(t *testing.T) {
+	t.Parallel()
 	base, _ := filepath.EvalSymlinks(t.TempDir())
 	root := filepath.Join(base, "tickets")
 	inside := filepath.Join(root, "demo", "svc1")

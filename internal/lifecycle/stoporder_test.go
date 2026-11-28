@@ -127,6 +127,7 @@ func stopFixture(t *testing.T) (*fixture, *recordingDocker, *recordingTerminal, 
 }
 
 func TestStopTearsDownInOrderAndRemovesTheCheckoutLast(t *testing.T) {
+	t.Parallel()
 	f, _, _, tl, res := stopFixture(t)
 	f.mustStop("demo", false, false)
 
@@ -154,6 +155,7 @@ func TestStopTearsDownInOrderAndRemovesTheCheckoutLast(t *testing.T) {
 }
 
 func TestADirtyCheckoutAbortsBeforeAnythingIsTouched(t *testing.T) {
+	t.Parallel()
 	f, rd, rt, tl, res := stopFixture(t)
 	os.WriteFile(filepath.Join(res.Checkouts[0].Path, "unsaved.txt"), []byte("work in progress"), 0o600)
 
@@ -190,6 +192,7 @@ func TestADirtyCheckoutAbortsBeforeAnythingIsTouched(t *testing.T) {
 }
 
 func TestAnAgentsLastCommitDuringShutdownIsStillImported(t *testing.T) {
+	t.Parallel()
 	f, _, rt, _, res := stopFixture(t)
 	// the agent commits while it is being closed, after the first look at the checkout
 	rt.onClose = func() {
@@ -221,6 +224,7 @@ func originOf(t *testing.T, f *fixture) string {
 }
 
 func TestPortsAreFreedAndStateIsClean(t *testing.T) {
+	t.Parallel()
 	f, rd, _, _, _ := stopFixture(t)
 	before := f.state("demo").Services["svc1"].HostPort
 	if before == 0 {
@@ -243,6 +247,7 @@ func TestPortsAreFreedAndStateIsClean(t *testing.T) {
 }
 
 func TestAPartialFailureIsReportedWithWhatRemainsAndRetries(t *testing.T) {
+	t.Parallel()
 	f, rd, _, tl, res := stopFixture(t)
 	tl.failOn["rig-default-demo-svc-svc1"] = errors.New("Error response from daemon: device or resource busy")
 
@@ -289,6 +294,7 @@ func TestAPartialFailureIsReportedWithWhatRemainsAndRetries(t *testing.T) {
 }
 
 func TestStoppingTwiceIsANoOp(t *testing.T) {
+	t.Parallel()
 	f, rd, _, tl, _ := stopFixture(t)
 	f.mustStop("demo", false, false)
 	events := len(tl.log())
@@ -308,6 +314,7 @@ func TestStoppingTwiceIsANoOp(t *testing.T) {
 }
 
 func TestStopSweepsLeftoversLabelledForTheTicket(t *testing.T) {
+	t.Parallel()
 	f, rd, _, _, _ := stopFixture(t)
 	// a container an earlier crash left behind, known to no state file
 	c, _ := rd.CreateContainer(ctx, docker.ContainerSpec{Name: "rig-demo-orphan", Image: "postgres:16", Labels: docker.Labels("demo", "ghost", docker.RoleService), Network: "rig-demo"})
@@ -322,6 +329,7 @@ func TestStopSweepsLeftoversLabelledForTheTicket(t *testing.T) {
 }
 
 func TestStopListsEverythingItRemoved(t *testing.T) {
+	t.Parallel()
 	f, _, _, _, _ := stopFixture(t)
 	res := f.mustStop("demo", false, false)
 	want := "container rig-default-demo-coder,container rig-default-demo-dep-db,container rig-default-demo-egress,container rig-default-demo-svc-svc1,network rig-demo,network rig-demo-egress"
@@ -331,6 +339,7 @@ func TestStopListsEverythingItRemoved(t *testing.T) {
 }
 
 func TestKeepCheckoutsStillTearsDownContainersAndNetworks(t *testing.T) {
+	t.Parallel()
 	f, rd, _, _, res := stopFixture(t)
 	f.mustStop("demo", false, true)
 	if list, _ := rd.ListContainers(ctx, nil); len(list) != 0 {

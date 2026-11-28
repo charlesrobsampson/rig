@@ -42,6 +42,7 @@ func agentByService(res api.TicketStartResult) map[string]api.AgentInfo {
 }
 
 func TestStartLaunchesOneAgentPerHostService(t *testing.T) {
+	t.Parallel()
 	f, term := agentFixture(t, nil)
 	f.create("demo", testkit.NewRepo(t), testkit.NewRepo(t))
 	res := f.mustStart("demo", domain.SandboxHost)
@@ -81,6 +82,7 @@ func TestStartLaunchesOneAgentPerHostService(t *testing.T) {
 }
 
 func TestContainerSandboxServicesGetNoHostAgent(t *testing.T) {
+	t.Parallel()
 	f, term := agentFixture(t, nil)
 	f.create("demo", testkit.NewRepo(t))
 	res := f.mustStart("demo", domain.SandboxContainer)
@@ -94,6 +96,7 @@ func TestContainerSandboxServicesGetNoHostAgent(t *testing.T) {
 }
 
 func TestStartingAgainKeepsRunningAgentsAndRelaunchesFinishedOnes(t *testing.T) {
+	t.Parallel()
 	f, term := agentFixture(t, nil)
 	f.create("demo", testkit.NewRepo(t))
 	first := f.mustStart("demo", domain.SandboxHost)
@@ -119,6 +122,7 @@ func TestStartingAgainKeepsRunningAgentsAndRelaunchesFinishedOnes(t *testing.T) 
 }
 
 func TestAnAgentThatCannotStartIsReportedAndTheCheckoutsStay(t *testing.T) {
+	t.Parallel()
 	f, term := agentFixture(t, nil)
 	f.create("demo", testkit.NewRepo(t))
 	term.Down(terminal.ErrUnavailable)
@@ -141,6 +145,7 @@ func TestAnAgentThatCannotStartIsReportedAndTheCheckoutsStay(t *testing.T) {
 }
 
 func TestAgentSecrets(t *testing.T) {
+	t.Parallel()
 	withProfile := func(o *lifecycle.Options) {
 		o.Global.Auth = config.Auth{Profiles: map[string]config.AuthProfile{"work": {Type: domain.AuthOAuthToken, Secrets: []string{"WORK_TOKEN"}}}}
 	}
@@ -211,6 +216,7 @@ func (c *closeOrder) Close(ctx context.Context, id terminal.PaneID) error {
 }
 
 func TestStopClosesAgentsBeforeRemovingCheckouts(t *testing.T) {
+	t.Parallel()
 	f, term := agentFixture(t, nil)
 	f.create("demo", testkit.NewRepo(t))
 	res := f.mustStart("demo", domain.SandboxHost)
@@ -242,6 +248,7 @@ func TestStopClosesAgentsBeforeRemovingCheckouts(t *testing.T) {
 }
 
 func TestStopWhenThePaneIsAlreadyGone(t *testing.T) {
+	t.Parallel()
 	f, term := agentFixture(t, nil)
 	f.create("demo", testkit.NewRepo(t))
 	res := f.mustStart("demo", domain.SandboxHost)
@@ -253,6 +260,7 @@ func TestStopWhenThePaneIsAlreadyGone(t *testing.T) {
 }
 
 func TestStopWithAnUnreachableBackendKeepsTheCheckoutUnlessForced(t *testing.T) {
+	t.Parallel()
 	f, term := agentFixture(t, nil)
 	f.create("demo", testkit.NewRepo(t))
 	res := f.mustStart("demo", domain.SandboxHost)
@@ -271,6 +279,7 @@ func TestStopWithAnUnreachableBackendKeepsTheCheckoutUnlessForced(t *testing.T) 
 }
 
 func TestAttach(t *testing.T) {
+	t.Parallel()
 	f, term := agentFixture(t, nil)
 	f.create("demo", testkit.NewRepo(t), testkit.NewRepo(t))
 	res := f.mustStart("demo", domain.SandboxHost)

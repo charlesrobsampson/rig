@@ -46,6 +46,7 @@ func verdictFor(r *reviewRig, round int, text string) {
 }
 
 func TestARoundWithATesterWaitsForBothAndPassesWhenBothPass(t *testing.T) {
+	t.Parallel()
 	for _, order := range []string{"reviewer first", "tester first"} {
 		t.Run(order, func(t *testing.T) {
 			r := newReviewRig(t, "{tester: {}}")
@@ -80,6 +81,7 @@ func TestARoundWithATesterWaitsForBothAndPassesWhenBothPass(t *testing.T) {
 }
 
 func TestATesterFailSendsItsFindingsToTheCoderLabelledAndDoesNotPass(t *testing.T) {
+	t.Parallel()
 	r := newReviewRig(t, "{tester: {}}")
 	r.commit("a.txt", "first\n")
 	r.record("svc1", "review.ready", "done", nil)
@@ -113,6 +115,7 @@ func TestATesterFailSendsItsFindingsToTheCoderLabelledAndDoesNotPass(t *testing.
 }
 
 func TestATesterFailWithoutFindingsStillBlocks(t *testing.T) {
+	t.Parallel()
 	r := newReviewRig(t, "{tester: {}}")
 	r.commit("a.txt", "first\n")
 	r.record("svc1", "review.ready", "", nil)
@@ -124,6 +127,7 @@ func TestATesterFailWithoutFindingsStillBlocks(t *testing.T) {
 }
 
 func TestOnlyTheTesterGivesATestResultOnceAndOnlyWithATester(t *testing.T) {
+	t.Parallel()
 	r := newReviewRig(t, "{tester: {}}")
 	r.commit("a.txt", "first\n")
 	r.record("svc1", "review.ready", "", nil)
@@ -156,6 +160,7 @@ func TestOnlyTheTesterGivesATestResultOnceAndOnlyWithATester(t *testing.T) {
 }
 
 func TestTheTesterGetsItsOwnCopyOfThePinnedCommitInATmuxImage(t *testing.T) {
+	t.Parallel()
 	brief := filepath.Join(t.TempDir(), "brief.md")
 	os.WriteFile(brief, []byte("Try the CLI like a new user."), 0o644)
 	r := newReviewRig(t, "{copy: [node_modules], tester: {brief: "+brief+", model: sonnet}}")
@@ -236,6 +241,7 @@ func TestTheTesterGetsItsOwnCopyOfThePinnedCommitInATmuxImage(t *testing.T) {
 }
 
 func TestTheDefaultBriefIsUsedWithoutABriefFile(t *testing.T) {
+	t.Parallel()
 	r := newReviewRig(t, "{tester: {}}")
 	r.commit("a.txt", "first\n")
 	r.record("svc1", "review.ready", "", nil)
@@ -245,6 +251,7 @@ func TestTheDefaultBriefIsUsedWithoutABriefFile(t *testing.T) {
 }
 
 func TestTheTestersCostCountsInTheBudgetAndStats(t *testing.T) {
+	t.Parallel()
 	r := newReviewRig(t, "{budget_usd: 2, tester: {}}")
 	r.commit("a.txt", "first\n")
 	r.record("svc1", "review.ready", "", nil)
@@ -281,6 +288,7 @@ func TestTheTestersCostCountsInTheBudgetAndStats(t *testing.T) {
 }
 
 func TestADisagreeOnATestersBlockingFindingStopsTheLoop(t *testing.T) {
+	t.Parallel()
 	r := newReviewRig(t, "{tester: {}}")
 	r.commit("a.txt", "first\n")
 	r.record("svc1", "review.ready", "", nil)
@@ -296,6 +304,7 @@ func TestADisagreeOnATestersBlockingFindingStopsTheLoop(t *testing.T) {
 }
 
 func TestATicketWithoutATesterIsUnchanged(t *testing.T) {
+	t.Parallel()
 	r := newReviewRig(t, "{}")
 	r.commit("a.txt", "first\n")
 	r.record("svc1", "review.ready", "", nil)
@@ -318,6 +327,7 @@ func TestATicketWithoutATesterIsUnchanged(t *testing.T) {
 }
 
 func TestASyncRoundStartsTheTesterToo(t *testing.T) {
+	t.Parallel()
 	r := newReviewRig(t, "{tester: {}}")
 	r.commit("a.txt", "mine\n")
 	r.repo.Commit("other.txt", "theirs\n", "lands on main")
@@ -335,6 +345,7 @@ func TestASyncRoundStartsTheTesterToo(t *testing.T) {
 }
 
 func TestTestResultIsOnTheTimelineAndStoppingRemovesTheTester(t *testing.T) {
+	t.Parallel()
 	r := newReviewRig(t, "{tester: {}}")
 	r.commit("a.txt", "first\n")
 	r.record("svc1", "review.ready", "", nil)

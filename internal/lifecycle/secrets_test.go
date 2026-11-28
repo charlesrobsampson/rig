@@ -15,6 +15,7 @@ import (
 )
 
 func TestAMissingSecretFailsTheStartNamingItBeforeAnythingIsCreated(t *testing.T) {
+	t.Parallel()
 	var asked []string
 	f, dk, _ := agentsFixture(t, func(o *lifecycle.Options) {
 		o.Secrets = func(names []string) (map[string]string, error) {
@@ -48,6 +49,7 @@ type errString string
 func (e errString) Error() string { return string(e) }
 
 func TestSecretPrecedenceFollowsServiceThenTicketThenDefaultProfile(t *testing.T) {
+	t.Parallel()
 	var asked []string
 	f, _, _ := agentsFixture(t, func(o *lifecycle.Options) {
 		o.Secrets = func(names []string) (map[string]string, error) {
@@ -81,6 +83,7 @@ func TestSecretPrecedenceFollowsServiceThenTicketThenDefaultProfile(t *testing.T
 }
 
 func TestSecretValuesNeverReachStateEventsOrResults(t *testing.T) {
+	t.Parallel()
 	const sentinel = "value-sentinel-9f3a"
 	f, _, term := agentsFixture(t, func(o *lifecycle.Options) {
 		o.Secrets = func(names []string) (map[string]string, error) {
