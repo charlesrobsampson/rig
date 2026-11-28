@@ -60,7 +60,7 @@ func ReadDir(dir string, since time.Time, prices *pricing.Table) (Dir, error) {
 		switch {
 		case err != nil:
 			return err
-		case e.Type()&fs.ModeSymlink != 0, e.IsDir(), !strings.HasSuffix(path, ".jsonl"):
+		case e.Type()&fs.ModeSymlink != 0, e.IsDir(), !isTranscript(path):
 			return nil
 		}
 		files = append(files, path)
@@ -74,7 +74,7 @@ func ReadDir(dir string, since time.Time, prices *pricing.Table) (Dir, error) {
 	}
 	// a session before its sub-agents, so a request both repeat belongs to the session
 	sort.Slice(files, func(i, j int) bool {
-		return strings.TrimSuffix(files[i], ".jsonl") < strings.TrimSuffix(files[j], ".jsonl")
+		return sessionKey(files[i]) < sessionKey(files[j])
 	})
 	seen := map[string]bool{}
 	var allStamps []time.Time
@@ -171,4 +171,8 @@ func sortedKeys(m map[string]bool) []string {
 	}
 	sort.Strings(out)
 	return out
+}
+
+func sessionKey(path string) string {
+	return strings.TrimSuffix(strings.TrimSuffix(path, ".gz"), ".jsonl")
 }
