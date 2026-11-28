@@ -622,3 +622,61 @@ func TestAnAnsweredQuestionLetsTheNextReadyStartTheNextRound(t *testing.T) {
 		t.Errorf("review = %+v, want round 2 running", rv)
 	}
 }
+
+// restarted is a second manager over the same ticket directory, as after a daemon restart.
+func (r *reviewRig) restarted() *lifecycle.Manager {
+	return lifecycle.New(lifecycle.Options{Dir: r.dir, States: r.states, Bus: r.bus,
+		Global: config.Global{Defaults: config.Defaults{BranchPrefix: "rig/"}}})
+}
+
+func TestAVerdictStaysTheRoundsOnlyOneAfterARestartOrAStateReset(t *testing.T) {
+	r := newReviewRig(t, "{}")
+	r.commit("a.txt", "first\n")
+	r.record("svc1", "review.ready", "", nil)
+	r.record("review", "review.result", "", finding("F1", "blocking", "crashes"))
+	r.record("review", "verdict", "Blocking findings: 1", map[string]int{"round": 1})
+	// Whatever reset the cached flags (a restart, a rewrite), the journal still has the verdict.
+	r.states.Update(filepath.Join(r.path, "state.json"), func(s *state.State) error {
+		s.Review.Status = domain.ReviewReviewing
+		s.Review.Rounds[0].ReviewerDone = false
+		return nil
+	})
+	lc2 := r.restarted()
+	journal.Append(r.path, api.JournalRecord{At: time.Now().UTC(), Ticket: "demo", Service: "review", Source: api.JournalSourceContainer, Kind: "verdict", Text: "No blocking findings", Data: json.RawMessage(`{"round":1}`)})
+	if err := lc2.ReviewRecord("demo", "review", "verdict", "No blocking findings", json.RawMessage(`{"round":1}`)); err == nil {
+		t.Fatal("a second verdict was taken after the flags were reset")
+	}
+	if rv := r.review(); rv.Rounds[0].ReviewerDone || rv.Rounds[0].Verdict != "Blocking findings: 1" {
+		t.Errorf("review = %+v, want the first verdict kept and nothing closed", rv)
+	}
+}
+
+func TestAMessageBeforeTheStopOrUndeliveredOrFromRigDoesNotAnswer(t *testing.T) {
+	r := newReviewRig(t, "{}")
+	r.commit("a.txt", "first\n")
+	r.record("svc1", "review.ready", "", nil)
+	r.record("review", "review.result", "", finding("F1", "blocking", "crashes"))
+	r.record("review", "verdict", "Blocking findings: 1", map[string]int{"round": 1})
+	r.record("svc1", "review.reply", "", map[string]string{"id": "F1", "status": "question", "reason": "which?"})
+	stop := r.review().At
+	r.commit("b.txt", "more\n")
+	send := func(at time.Time, from string, delivered bool) {
+		line, _ := json.Marshal(map[string]any{"at": at, "service": "svc1", "from": from, "text": "x", "delivered": delivered})
+		f, err := os.OpenFile(filepath.Join(r.path, "messages.jsonl"), os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600)
+		if err != nil {
+			t.Fatal(err)
+		}
+		f.Write(append(line, '\n'))
+		f.Close()
+	}
+	send(stop.Add(-time.Minute), "human", true)
+	send(stop.Add(time.Minute), "human", false)
+	send(stop.Add(time.Minute), "rig", true)
+	if err := r.record("svc1", "review.ready", "", nil); err == nil {
+		t.Fatal("a message that does not answer let the loop resume")
+	}
+	send(stop.Add(time.Minute), "human", true)
+	if err := r.record("svc1", "review.ready", "", nil); err != nil {
+		t.Fatalf("a delivered person message after the stop: %v", err)
+	}
+}

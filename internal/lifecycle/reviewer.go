@@ -270,13 +270,15 @@ func (m *Manager) beginRound(id, by string) error {
 }
 
 // questionAnswered says whether a person has messaged the coder (delivered) since the
-// loop stopped on the coder's question.
+// loop stopped on the coder's question. It uses the same notion of a person's message
+// as the told list (peopleToCoder); question.go's AnswerQuestion is the live
+// counterpart for the ticket's open question, which a reply of status question does not set.
 func questionAnswered(ticketDir, coder string, r state.Review) bool {
 	if !r.Asked || r.Status != domain.ReviewStopped {
 		return false
 	}
 	for _, m := range peopleToCoder(ticketDir, coder) {
-		if !m.At.Before(r.At) {
+		if m.At.After(r.At) {
 			return true
 		}
 	}
@@ -539,14 +541,41 @@ func (m *Manager) closeRound(id string, data json.RawMessage) error {
 	records, _ := journal.Read(l.dir)
 	since := r.Rounds[len(r.Rounds)-1].At
 	findings, _ := roundRecords(records, target.Name, since, time.Time{})
-	verdict := ""
-	for i := len(records) - 1; i >= 0; i-- {
-		if records[i].Kind == VerdictKind && records[i].Service == domain.ReviewerService {
-			verdict = records[i].Text
-			break
+	// Derived from the journal, not from the state's cached flags: replay the round's
+	// records; a verdict is taken unless it says no blocking findings over an open
+	// blocking one, and the first one taken is the round's. This record is the last.
+	verdict, last, taken := "", "", 0
+	open := map[string]string{}
+	for _, rec := range records {
+		if rec.At.Before(since) || rec.Service != domain.ReviewerService {
+			continue
+		}
+		switch rec.Kind {
+		case ReviewResultKind:
+			if f, err := parseFinding(rec.Data); err == nil {
+				open[f.ID] = f.Severity
+			}
+		case VerdictKind:
+			last = rec.Text
+			blocking := 0
+			for _, sev := range open {
+				if sev == "blocking" {
+					blocking++
+				}
+			}
+			if blocking > 0 && !strings.HasPrefix(rec.Text, "Blocking findings") {
+				continue
+			}
+			if taken == 0 {
+				verdict = rec.Text
+			}
+			taken++
 		}
 	}
-	if blocking, _, _ := countSeverities(findings); blocking > 0 && !strings.HasPrefix(verdict, "Blocking findings") {
+	if taken > 1 {
+		return fmt.Errorf("round %d already has a verdict; a round has exactly one", r.Round)
+	}
+	if blocking, _, _ := countSeverities(findings); blocking > 0 && !strings.HasPrefix(last, "Blocking findings") {
 		return fmt.Errorf("round %d has %d blocking findings; the verdict cannot pass it (journal \"Blocking findings: %d\", or lower the severity with a new review.result)", r.Round, blocking, blocking)
 	}
 	closed := timeline.ReviewRoundClosedData{Round: r.Round, Verdict: timeline.Excerpt(verdict)}
