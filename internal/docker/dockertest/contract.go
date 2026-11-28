@@ -612,6 +612,21 @@ func Run(t *testing.T, newSubject func(t *testing.T) Subject) {
 		if err := e.Docker.BuildImage(ctx, docker.BuildSpec{Tag: "", ContextDir: ctxDir}); !errors.Is(err, docker.ErrInvalid) {
 			t.Errorf("build with no tag = %v, want ErrInvalid", err)
 		}
+		if list, err := e.Docker.ListImages(ctx, map[string]string{"rig.test": "1"}); err != nil || len(list) != 1 || list[0].Ref != spec.Tag || list[0].Size <= 0 || list[0].Created.IsZero() {
+			t.Errorf("ListImages(rig.test=1) = %+v, %v; want just %s", list, err, spec.Tag)
+		}
+		if err := e.Docker.RemoveImage(ctx, spec.Tag); err != nil {
+			t.Errorf("RemoveImage: %v", err)
+		}
+		if err := e.Docker.RemoveImage(ctx, spec.Tag); !errors.Is(err, docker.ErrNotFound) {
+			t.Errorf("RemoveImage(gone) = %v, want ErrNotFound", err)
+		}
+		if err := e.Docker.PruneBuildCache(ctx, 1<<30); err != nil {
+			t.Errorf("PruneBuildCache: %v", err)
+		}
+		if u, err := e.Docker.DiskUsage(ctx); err != nil || u.ImageBytes <= 0 {
+			t.Errorf("DiskUsage = %+v, %v", u, err)
+		}
 	})
 
 	t.Run("everything on an unknown id is not found", func(t *testing.T) {

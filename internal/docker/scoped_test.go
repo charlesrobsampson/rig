@@ -141,3 +141,31 @@ func TestTheCallersLabelsAreNotChangedAndImagesAreLabelledToo(t *testing.T) {
 		t.Errorf("builds = %+v", b)
 	}
 }
+
+func TestAHomeSeesAndRemovesOnlyItsOwnImages(t *testing.T) {
+	raw, a, b := twoHomes(t)
+	raw.AddImageInfo(docker.ImageInfo{Ref: "golang:1.24"})
+	raw.AddImageInfo(docker.ImageInfo{Ref: "rig-agent:old", Labels: map[string]string{docker.LabelRole: docker.RoleAgent}})
+	ctxDir := t.TempDir()
+	os.WriteFile(filepath.Join(ctxDir, "Dockerfile"), []byte("FROM img\n"), 0o600)
+	for _, d := range []docker.Docker{a, b} {
+		if err := d.BuildImage(ctx, docker.BuildSpec{Tag: "rig-agent:" + map[bool]string{true: "a", false: "b"}[d == a], ContextDir: ctxDir, Labels: map[string]string{docker.LabelRole: docker.RoleAgent}}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	list, err := a.ListImages(ctx, nil)
+	if err != nil || len(list) != 1 || list[0].Ref != "rig-agent:a" {
+		t.Fatalf("home a lists %+v, %v; want only rig-agent:a", list, err)
+	}
+	for _, ref := range []string{"rig-agent:b", "golang:1.24", "rig-agent:old"} {
+		if err := a.RemoveImage(ctx, ref); !errors.Is(err, docker.ErrOtherHome) {
+			t.Errorf("RemoveImage(%s) = %v, want ErrOtherHome", ref, err)
+		}
+		if ok, _ := raw.ImageExists(ctx, ref); !ok {
+			t.Errorf("%s was removed", ref)
+		}
+	}
+	if err := a.RemoveImage(ctx, "rig-agent:a"); err != nil {
+		t.Errorf("remove its own image: %v", err)
+	}
+}
