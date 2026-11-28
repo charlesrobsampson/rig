@@ -556,6 +556,13 @@ func (m *Manager) closeRound(id string, data json.RawMessage) error {
 				open[f.ID] = f.Severity
 			}
 		case VerdictKind:
+			// Only a verdict closeRound would take counts: parseable, for this round.
+			var vd struct {
+				Round int `json:"round"`
+			}
+			if len(rec.Data) > 0 && json.Unmarshal(rec.Data, &vd) != nil || vd.Round != 0 && vd.Round != r.Round {
+				continue
+			}
 			last = rec.Text
 			blocking := 0
 			for _, sev := range open {

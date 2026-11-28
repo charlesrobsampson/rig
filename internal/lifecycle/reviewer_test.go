@@ -680,3 +680,19 @@ func TestAMessageBeforeTheStopOrUndeliveredOrFromRigDoesNotAnswer(t *testing.T) 
 		t.Fatalf("a delivered person message after the stop: %v", err)
 	}
 }
+
+func TestARefusedVerdictForAnotherRoundDoesNotUseUpTheRoundsVerdict(t *testing.T) {
+	r := newReviewRig(t, "{}")
+	r.commit("a.txt", "first\n")
+	r.record("svc1", "review.ready", "", nil)
+	r.record("review", "review.result", "", finding("F1", "blocking", "crashes"))
+	if err := r.record("review", "verdict", "Blocking findings: 1", map[string]int{"round": 2}); err == nil {
+		t.Fatal("a verdict for round 2 was taken in round 1")
+	}
+	if err := r.record("review", "verdict", "Blocking findings: 1", map[string]int{"round": 1}); err != nil {
+		t.Fatalf("the right verdict after a wrong-round one: %v", err)
+	}
+	if rv := r.review(); rv.Status != domain.ReviewFixing {
+		t.Errorf("review = %+v, want fixing", rv)
+	}
+}
