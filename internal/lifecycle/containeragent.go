@@ -18,10 +18,6 @@ import (
 	"github.com/charlesrobsampson/rig/internal/supervisor"
 )
 
-func AgentContainerName(ticket, service string) string {
-	return ContainerName(ticket, service) + "-agent"
-}
-
 const (
 	// Where an agent sees its checkout, the ticket's working files, and its hook events.
 	agentWorkDir        = "/work"
@@ -110,10 +106,10 @@ func (m *Manager) prepareContainerAgent(ctx context.Context, l loaded, svc domai
 		mounts = append(mounts, docker.Mount{Source: snapshot, Target: agentConfigSnapshot, ReadOnly: true})
 	}
 
-	name := AgentContainerName(l.id, svc.Name)
-	id, err := m.agentContainer(ctx, name, docker.ContainerSpec{
+	name := m.agentName(l.ticket, svc.Name)
+	id, name, err := m.agentContainer(ctx, l.id, svc.Name, docker.ContainerSpec{
 		Name: name, Image: image, Command: []string{"sleep", "infinity"},
-		Labels: docker.Labels(l.id, svc.Name, docker.RoleAgent), WorkDir: agentWorkDir,
+		Labels: m.labels(l, svc.Name, AgentRole(svc.Name)), WorkDir: agentWorkDir,
 		User:   fmt.Sprintf("%d:%d", os.Getuid(), os.Getgid()),
 		Mounts: mounts, Network: net.Name, TTY: true, Stdin: true,
 		// An init as process 1 reaps orphaned children; `sleep infinity` never does.
@@ -147,7 +143,7 @@ func (m *Manager) prepareContainerAgent(ctx context.Context, l loaded, svc domai
 	for _, k := range sortedEnvKeys(merged) {
 		command = append(command, "--env", k)
 	}
-	command = append(append(command, name), launch.Command...)
+	command = append(append(command, id), launch.Command...)
 	env := map[string]string{}
 	for k, v := range launch.Env {
 		env[k] = v
@@ -164,28 +160,30 @@ func (m *Manager) prepareContainerAgent(ctx context.Context, l loaded, svc domai
 }
 
 // agentContainer returns the id of the agent's running container: an existing one is
-// kept, a stopped one is replaced (its image or mounts may have changed), and so is a
-// running one made without the init or with another process limit than the spec asks
+// kept (found by its labels, whatever its name), a stopped one is replaced (its image
+// or mounts may have changed), and so is a running one made without the init or with another process limit than the spec asks
 // for (a container from before rig reaped processes). The checkout is a host mount, so
 // replacing the container keeps the agent's files.
-func (m *Manager) agentContainer(ctx context.Context, name string, spec docker.ContainerSpec) (string, error) {
-	if existing, err := m.opts.Docker.InspectContainer(ctx, name); err == nil {
+func (m *Manager) agentContainer(ctx context.Context, ticket, service string, spec docker.ContainerSpec) (id, name string, err error) {
+	if existing, ok, err := m.findContainer(ctx, ticket, spec.Labels[docker.LabelRole], service); err != nil {
+		return "", "", fmt.Errorf("look for the agent container: %w", err)
+	} else if ok {
 		if existing.State == docker.StateRunning && existing.Init == spec.Init && existing.PidsLimit == spec.PidsLimit {
-			return existing.ID, nil
+			return existing.ID, existing.Name, nil
 		}
-		if err := m.opts.Docker.RemoveContainer(ctx, name, true); err != nil {
-			return "", fmt.Errorf("replace the agent container: %w", err)
+		if err := m.opts.Docker.RemoveContainer(ctx, existing.ID, true); err != nil {
+			return "", "", fmt.Errorf("replace the agent container: %w", err)
 		}
 	}
 	created, err := m.opts.Docker.CreateContainer(ctx, spec)
 	if err != nil {
-		return "", fmt.Errorf("create the agent container: %w", err)
+		return "", "", fmt.Errorf("create the agent container: %w", err)
 	}
 	if err := m.opts.Docker.StartContainer(ctx, created.ID); err != nil {
 		m.opts.Docker.RemoveContainer(context.WithoutCancel(ctx), created.ID, true)
-		return "", fmt.Errorf("start the agent container: %w", err)
+		return "", "", fmt.Errorf("start the agent container: %w", err)
 	}
-	return created.ID, nil
+	return created.ID, created.Name, nil
 }
 
 // gitIdentity gives the agent's commits an author: the one the repository is already
@@ -219,8 +217,7 @@ func (m *Manager) removeAgentContainers(ctx context.Context, id string, t domain
 	}
 	var failures []error
 	for _, svc := range agentServices(t) {
-		name := AgentContainerName(id, svc.Name)
-		err := m.opts.Docker.RemoveContainer(ctx, name, true)
+		err := m.removeContainers(ctx, id, AgentRole(svc.Name), svc.Name)
 		switch {
 		case err == nil, errors.Is(err, docker.ErrNotFound), force:
 		default:

@@ -38,11 +38,11 @@ func TestInternalModeRunsAProxyThatIsTheOnlyThingOnTheEgressNetwork(t *testing.T
 		t.Fatalf("network = %+v", res.Network)
 	}
 
-	proxy, err := dk.InspectContainer(ctx, "rig-demo-proxy")
+	proxy, err := dk.InspectContainer(ctx, "rig-default-demo-egress")
 	if err != nil || proxy.State != docker.StateRunning {
 		t.Fatalf("proxy = %+v, %v", proxy, err)
 	}
-	if proxy.Labels["rig.role"] != "proxy" || proxy.Labels["rig.ticket"] != "demo" {
+	if proxy.Labels["rig.role"] != "egress" || proxy.Labels["rig.ticket"] != "demo" {
 		t.Errorf("labels = %v", proxy.Labels)
 	}
 	if got := proxy.Env["ALLOW_HOSTS"]; got != "*.example.org,api.anthropic.com,registry.npmjs.org" {
@@ -54,7 +54,7 @@ func TestInternalModeRunsAProxyThatIsTheOnlyThingOnTheEgressNetwork(t *testing.T
 	if _, onEgress := proxy.Networks["rig-demo-egress"]; !onEgress {
 		t.Errorf("the proxy needs the egress network to reach out: %v", proxy.Networks)
 	}
-	if aliases := proxy.Networks["rig-demo"].Aliases; !contains(aliases, "rig-demo-proxy") {
+	if aliases := proxy.Networks["rig-demo"].Aliases; !contains(aliases, "rig-default-demo-egress") {
 		t.Errorf("the proxy must be reachable by name on the internal network: %v", proxy.Networks)
 	}
 
@@ -63,7 +63,7 @@ func TestInternalModeRunsAProxyThatIsTheOnlyThingOnTheEgressNetwork(t *testing.T
 	if len(egressNet.Containers) != 1 || egressNet.Containers[0] != proxy.ID {
 		t.Errorf("egress network members = %v, want only the proxy %s", egressNet.Containers, proxy.ID)
 	}
-	for _, name := range []string{"rig-demo-svc1", "rig-demo-svc1-agent", "rig-demo-dep-db"} {
+	for _, name := range []string{"rig-default-demo-svc-svc1", "rig-default-demo-coder", "rig-default-demo-dep-db"} {
 		c, err := dk.InspectContainer(ctx, name)
 		if err != nil {
 			t.Fatal(err)
@@ -83,10 +83,10 @@ func TestContainersGetTheProxySettings(t *testing.T) {
 	dk.AddImage("postgres:16")
 	f.mustStart("demo", domain.SandboxContainer)
 
-	svc, _ := dk.InspectContainer(ctx, "rig-demo-svc1")
-	db, _ := dk.InspectContainer(ctx, "rig-demo-dep-db")
+	svc, _ := dk.InspectContainer(ctx, "rig-default-demo-svc-svc1")
+	db, _ := dk.InspectContainer(ctx, "rig-default-demo-dep-db")
 	pane := term.Spawned()[0]
-	proxyURL := "http://rig-demo-proxy:3128"
+	proxyURL := "http://rig-default-demo-egress:3128"
 	for _, k := range []string{"HTTPS_PROXY", "https_proxy", "HTTP_PROXY", "http_proxy"} {
 		if svc.Env[k] != proxyURL || pane.Env[k] != proxyURL {
 			t.Errorf("%s: service %q, agent %q, want %s", k, svc.Env[k], pane.Env[k], proxyURL)
@@ -96,7 +96,7 @@ func TestContainersGetTheProxySettings(t *testing.T) {
 		}
 	}
 	for _, k := range []string{"NO_PROXY", "no_proxy"} {
-		for _, want := range []string{"localhost", "127.0.0.1", "rig-demo-proxy", "svc1", "db", "rig-demo-svc1", "rig-demo-dep-db"} {
+		for _, want := range []string{"localhost", "127.0.0.1", "rig-default-demo-egress", "svc1", "db", "rig-default-demo-svc-svc1", "rig-default-demo-dep-db"} {
 			if !contains(strings.Split(svc.Env[k], ","), want) || !contains(strings.Split(pane.Env[k], ","), want) {
 				t.Errorf("%s lacks %q: service %q", k, want, svc.Env[k])
 			}
@@ -114,7 +114,7 @@ func TestBridgeModeHasNoProxy(t *testing.T) {
 	f, dk, term := agentsFixture(t, nil) // bridge by default
 	f.create("demo", testkit.NewRepo(t))
 	f.mustStart("demo", domain.SandboxContainer)
-	if _, err := dk.InspectContainer(ctx, "rig-demo-proxy"); err == nil {
+	if _, err := dk.InspectContainer(ctx, "rig-default-demo-egress"); err == nil {
 		t.Error("a proxy was started in bridge mode")
 	}
 	if _, has := term.Spawned()[0].Env["HTTPS_PROXY"]; has {
@@ -145,10 +145,10 @@ func TestTheProxyImageIsBuiltOnceAcrossTickets(t *testing.T) {
 	if n != 1 {
 		t.Errorf("%d proxy image builds, want 1", n)
 	}
-	if _, err := dk.InspectContainer(ctx, "rig-one-proxy"); err != nil {
+	if _, err := dk.InspectContainer(ctx, "rig-default-one-egress"); err != nil {
 		t.Error("ticket one has no proxy")
 	}
-	if _, err := dk.InspectContainer(ctx, "rig-two-proxy"); err != nil {
+	if _, err := dk.InspectContainer(ctx, "rig-default-two-egress"); err != nil {
 		t.Error("ticket two has no proxy")
 	}
 }
@@ -186,10 +186,10 @@ func TestChangingTheAllowlistReplacesTheRunningProxy(t *testing.T) {
 	f, dk, _ := internalFixture(t, nil)
 	path := f.create("demo", testkit.NewRepo(t))
 	f.mustStart("demo", domain.SandboxContainer)
-	first, _ := dk.InspectContainer(ctx, "rig-demo-proxy")
+	first, _ := dk.InspectContainer(ctx, "rig-default-demo-egress")
 
 	f.mustStart("demo", domain.SandboxContainer)
-	same, _ := dk.InspectContainer(ctx, "rig-demo-proxy")
+	same, _ := dk.InspectContainer(ctx, "rig-default-demo-egress")
 	if same.ID != first.ID {
 		t.Error("a start with an unchanged allowlist replaced the proxy")
 	}
@@ -197,7 +197,7 @@ func TestChangingTheAllowlistReplacesTheRunningProxy(t *testing.T) {
 	raw, _ := os.ReadFile(filepath.Join(path, "ticket.yaml"))
 	os.WriteFile(filepath.Join(path, "ticket.yaml"), append(raw, []byte("egress: {allow: [pypi.org]}\n")...), 0o600)
 	f.mustStart("demo", domain.SandboxContainer)
-	changed, err := dk.InspectContainer(ctx, "rig-demo-proxy")
+	changed, err := dk.InspectContainer(ctx, "rig-default-demo-egress")
 	if err != nil || changed.ID == first.ID || !strings.Contains(changed.Env["ALLOW_HOSTS"], "pypi.org") {
 		t.Errorf("proxy after the edit = %+v, %v; want a new one that allows pypi.org", changed, err)
 	}
@@ -225,7 +225,7 @@ func TestEgressDeniedIsDeclaredAsAnEventTheProxyLogFeeds(t *testing.T) {
 	f, dk, _ := internalFixture(t, nil)
 	f.create("demo", testkit.NewRepo(t))
 	f.mustStart("demo", domain.SandboxContainer)
-	list, _ := dk.ListContainers(ctx, map[string]string{docker.LabelRole: docker.RoleProxy})
+	list, _ := dk.ListContainers(ctx, map[string]string{docker.LabelRole: docker.RoleEgress})
 	if len(list) != 1 || list[0].Labels[docker.LabelTicket] != "demo" {
 		t.Errorf("proxies by label = %+v", list)
 	}
@@ -246,11 +246,11 @@ func TestInternalModePublishesServicePortsThroughTheProxy(t *testing.T) {
 		t.Fatalf("service = %+v", c)
 	}
 
-	svc, _ := dk.InspectContainer(ctx, "rig-demo-svc1")
+	svc, _ := dk.InspectContainer(ctx, "rig-default-demo-svc-svc1")
 	if len(svc.Ports) != 0 {
 		t.Errorf("the service publishes %v itself; on an internal network Docker cannot, so the proxy does", svc.Ports)
 	}
-	proxy, _ := dk.InspectContainer(ctx, "rig-demo-proxy")
+	proxy, _ := dk.InspectContainer(ctx, "rig-default-demo-egress")
 	if len(proxy.Ports) != 1 || proxy.Ports[0].Host != c.HostPort || proxy.Ports[0].Container != c.HostPort {
 		t.Errorf("proxy ports = %+v, want the service's host port %d carried inward", proxy.Ports, c.HostPort)
 	}
@@ -263,7 +263,7 @@ func TestInternalModePublishesServicePortsThroughTheProxy(t *testing.T) {
 
 	// a repeated start keeps both
 	again := containerByService(f.mustStart("demo", domain.SandboxContainer))["svc1"]
-	proxy2, _ := dk.InspectContainer(ctx, "rig-demo-proxy")
+	proxy2, _ := dk.InspectContainer(ctx, "rig-default-demo-egress")
 	if again.HostPort != c.HostPort || proxy2.ID != proxy.ID {
 		t.Errorf("second start: port %d (was %d), proxy %s (was %s)", again.HostPort, c.HostPort, proxy2.ID, proxy.ID)
 	}
@@ -274,7 +274,7 @@ func TestBridgeModeStillPublishesOnTheServiceItself(t *testing.T) {
 	repo := testkit.NewRepo(t)
 	withService(t, f.create("demo", repo), repo, true, apiService)
 	c := containerByService(f.mustStart("demo", domain.SandboxContainer))["svc1"]
-	svc, _ := dk.InspectContainer(ctx, "rig-demo-svc1")
+	svc, _ := dk.InspectContainer(ctx, "rig-default-demo-svc-svc1")
 	if len(svc.Ports) != 1 || svc.Ports[0].Host != c.HostPort {
 		t.Errorf("ports = %+v", svc.Ports)
 	}

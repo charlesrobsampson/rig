@@ -92,11 +92,11 @@ func TestAServiceRunsInAContainerWithItsCheckoutEnvAndPort(t *testing.T) {
 
 	res := f.mustStart("demo", domain.SandboxContainer)
 	c := containerByService(res)["svc1"]
-	if !c.Running || c.Error != "" || c.Name != "rig-demo-svc1" || c.HostPort < 41000 || c.URL != "http://localhost:"+itoa(c.HostPort) {
+	if !c.Running || c.Error != "" || c.Name != "rig-default-demo-svc-svc1" || c.HostPort < 41000 || c.URL != "http://localhost:"+itoa(c.HostPort) {
 		t.Fatalf("container = %+v", c)
 	}
 
-	got, err := dk.InspectContainer(ctx, "rig-demo-svc1")
+	got, err := dk.InspectContainer(ctx, "rig-default-demo-svc-svc1")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -118,7 +118,7 @@ func TestAServiceRunsInAContainerWithItsCheckoutEnvAndPort(t *testing.T) {
 	if aliases := got.Networks["rig-demo"].Aliases; !contains(aliases, "svc1") {
 		t.Errorf("aliases = %v; peers must reach it as svc1", aliases)
 	}
-	spawned := dk.ContainerSpec("rig-demo-svc1")
+	spawned := dk.ContainerSpec("rig-default-demo-svc-svc1")
 	if strings.Join(spawned.Command, " ") != "sh -c node server.js" || spawned.WorkDir != "/work" {
 		t.Errorf("command = %q, workdir %q", spawned.Command, spawned.WorkDir)
 	}
@@ -258,7 +258,7 @@ func TestAnUnhealthyServiceIsAnErrorWithItsLastLogLines(t *testing.T) {
 	for i := 0; i < 200; i++ {
 		lines = append(lines, "booting step "+fmtInt(i))
 	}
-	dk.PrintOnStart("rig-demo-svc1", lines...)
+	dk.PrintOnStart("rig-default-demo-svc-svc1", lines...)
 	res := f.mustStart("demo", domain.SandboxContainer)
 	c := containerByService(res)["svc1"]
 	if c.Running || !strings.Contains(c.Error, "not healthy after") || !strings.Contains(c.Error, "/healthz") || !strings.Contains(c.Error, "last log lines") {
@@ -278,7 +278,7 @@ func TestAServiceThatExitsDuringStartupIsAnError(t *testing.T) {
 	probe.set(false)
 	repo := testkit.NewRepo(t)
 	withService(t, f.create("demo", repo), repo, true, apiService)
-	dk.ExitOnStart("rig-demo-svc1", "Error: cannot find module './server.js'", 1)
+	dk.ExitOnStart("rig-default-demo-svc-svc1", "Error: cannot find module './server.js'", 1)
 	c := containerByService(f.mustStart("demo", domain.SandboxContainer))["svc1"]
 	if c.Running || !strings.Contains(c.Error, "exited with code 1") || !strings.Contains(c.Error, "cannot find module") {
 		t.Errorf("container = %+v", c)
@@ -305,7 +305,7 @@ func TestAServiceWithoutAHealthcheckNeedsToStayUp(t *testing.T) {
 	if !c.Running || c.HostPort != 0 || c.URL != "" {
 		t.Errorf("container = %+v, want running with no port", c)
 	}
-	if got, _ := dk.InspectContainer(ctx, "rig-demo-svc1"); len(got.Ports) != 0 {
+	if got, _ := dk.InspectContainer(ctx, "rig-default-demo-svc-svc1"); len(got.Ports) != 0 {
 		t.Errorf("ports = %+v", got.Ports)
 	}
 }
@@ -342,7 +342,7 @@ func TestSecretsReachTheServiceEnvironmentOnly(t *testing.T) {
 	raw, _ := os.ReadFile(filepath.Join(path, "ticket.yaml"))
 	os.WriteFile(filepath.Join(path, "ticket.yaml"), append(raw, []byte("secrets: [DB_PASSWORD]\n")...), 0o600)
 	res := f.mustStart("demo", domain.SandboxContainer)
-	got, _ := dk.InspectContainer(ctx, "rig-demo-svc1")
+	got, _ := dk.InspectContainer(ctx, "rig-default-demo-svc-svc1")
 	if got.Env["DB_PASSWORD"] != "sentinel-pw" {
 		t.Errorf("env = %v", got.Env)
 	}

@@ -182,7 +182,7 @@ func TestStartRunsServiceContainersAndShowsTheirURLs(t *testing.T) {
 		t.Errorf("list should show the running service and its port:\n%s", listing)
 	}
 	list, _ := dk.ListContainers(context.Background(), map[string]string{"rig.ticket": "demo", "rig.role": "service"})
-	if len(list) != 1 || list[0].Name != "rig-demo-svc1" {
+	if len(list) != 1 || list[0].Name != "rig-default-demo-svc-svc1" {
 		t.Errorf("containers = %+v", list)
 	}
 

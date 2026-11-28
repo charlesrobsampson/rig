@@ -115,7 +115,7 @@ func TestAContainerAgentGetsItsOwnTrustedConfig(t *testing.T) {
 	if sp.Env["CLAUDE_CONFIG_DIR"] != "/rig/claude" || !strings.Contains(strings.Join(sp.Command, " "), "--env CLAUDE_CONFIG_DIR") {
 		t.Errorf("env = %v, command = %.200q", sp.Env, sp.Command)
 	}
-	c, err := dk.InspectContainer(ctx, "rig-demo-svc1-agent")
+	c, err := dk.InspectContainer(ctx, "rig-default-demo-coder")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -187,7 +187,7 @@ func TestAContainerAgentGetsItsAgentConfigReadOnly(t *testing.T) {
 		t.Fatal(res.Agents[0].Error)
 	}
 
-	c, err := dk.InspectContainer(ctx, "rig-demo-svc1-agent")
+	c, err := dk.InspectContainer(ctx, "rig-default-demo-coder")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -252,7 +252,7 @@ func TestBadAgentConfigIsRefusedBeforeAnythingStarts(t *testing.T) {
 			if _, err := os.Stat(filepath.Join(path, "svc1")); !os.IsNotExist(err) {
 				t.Error("a checkout was made")
 			}
-			if _, err := dk.InspectContainer(ctx, "rig-demo-svc1-agent"); err == nil {
+			if _, err := dk.InspectContainer(ctx, "rig-default-demo-coder"); err == nil {
 				t.Error("an agent container was made")
 			}
 			if len(term.Spawned()) > 0 {
@@ -290,7 +290,7 @@ func TestEachServiceGetsItsOwnAgentConfigAndModel(t *testing.T) {
 	}
 	for _, s := range term.Spawned() {
 		has := slices.Contains(s.Command, "claude-sonnet-5-5")
-		if svc2 := s.Env["RIG_SERVICE"] == "svc2" || strings.Contains(strings.Join(s.Command, " "), "rig-demo-svc2-agent"); svc2 != has {
+		if svc2 := s.Env["RIG_SERVICE"] == "svc2" || strings.Contains(strings.Join(s.Command, " "), "rig-default-demo-coder-svc2"); svc2 != has {
 			t.Errorf("model on %v: %v", s.Command[:6], has)
 		}
 	}

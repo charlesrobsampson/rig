@@ -78,6 +78,24 @@ func (m *Manager) ticketObjects(ctx context.Context, id string) map[string]bool 
 	return out
 }
 
+// containerKey is what a container is for, however it is named: the class of its role
+// and its service.
+type containerKey struct{ class, service string }
+
+// ticketContainerKeys says which roles and services the ticket still has containers for.
+func (m *Manager) ticketContainerKeys(ctx context.Context, id string) map[containerKey]bool {
+	out := map[containerKey]bool{}
+	if m.opts.Docker == nil {
+		return out
+	}
+	if list, err := m.opts.Docker.ListContainers(ctx, map[string]string{docker.LabelTicket: id}); err == nil {
+		for _, c := range list {
+			out[containerKey{docker.Class(c.Labels[docker.LabelRole]), c.Labels[docker.LabelService]}] = true
+		}
+	}
+	return out
+}
+
 // sweepContainers removes containers still labelled for the ticket that the ordered
 // steps did not know about (left by a crash, or created by an older rig).
 func (m *Manager) sweepContainers(ctx context.Context, id string) error {
@@ -123,28 +141,30 @@ func (m *Manager) syncTornDown(ctx context.Context, l loaded) {
 		return
 	}
 	remaining := m.ticketObjects(ctx, l.id)
+	held := m.ticketContainerKeys(ctx, l.id)
+	has := func(role, service string) bool { return held[containerKey{docker.Class(role), service}] }
 	m.opts.States.Update(l.statePath, func(s *state.State) error {
 		for _, svc := range l.ticket.Services {
-			if !remaining["container "+ContainerName(l.id, svc.Name)] {
+			if !has(docker.RoleService, svc.Name) {
 				ss := s.Services[svc.Name]
 				ss.ContainerID = ""
 				if runsInDocker(svc) {
 					ss.HostPort = 0
 				}
-				if !remaining["container "+AgentContainerName(l.id, svc.Name)] && ss.Agent.PaneID == "" {
+				if !has(docker.RoleAgent, svc.Name) && ss.Agent.PaneID == "" {
 					ss.Agent.ContainerID = ""
 				}
 				s.Services[svc.Name] = ss
 			}
 		}
 		for _, name := range []string{domain.ReviewerService, domain.TesterService} {
-			if ss, ok := s.Services[name]; ok && l.ticket.Review != nil && !remaining["container "+AgentContainerName(l.id, name)] && ss.Agent.PaneID == "" {
+			if ss, ok := s.Services[name]; ok && l.ticket.Review != nil && !has(docker.RoleAgent, name) && ss.Agent.PaneID == "" {
 				ss.Agent.ContainerID = ""
 				s.Services[name] = ss
 			}
 		}
 		for _, dep := range l.ticket.Dependencies {
-			if !remaining["container "+DependencyName(l.id, dep.Name)] {
+			if !has(docker.RoleDependency, dep.Name) {
 				s.Dependencies[dep.Name] = state.DependencyState{Status: domain.ServiceStopped}
 			}
 		}

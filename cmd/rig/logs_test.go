@@ -33,7 +33,7 @@ func startedService(t *testing.T) (d deps, dk *testkit.FakeDocker) {
 
 func TestLogsPrefixesEachLineWithItsService(t *testing.T) {
 	d, dk := startedService(t)
-	dk.Print("rig-demo-svc1", "server listening\nGET / 200")
+	dk.Print("rig-default-demo-svc-svc1", "server listening\nGET / 200")
 	stdout, stderr, code := rig(t, d, "logs", "demo")
 	if code != 0 || stdout != "svc1 | server listening\nsvc1 | GET / 200\n" {
 		t.Errorf("code %d, stdout %q, stderr %q", code, stdout, stderr)
@@ -85,7 +85,7 @@ func (s *syncBuffer) String() string { s.mu.Lock(); defer s.mu.Unlock(); return 
 
 func TestLogsFollowStreamsUntilInterrupted(t *testing.T) {
 	d, dk := startedService(t)
-	dk.Print("rig-demo-svc1", "first")
+	dk.Print("rig-default-demo-svc-svc1", "first")
 	ctx, cancel := context.WithCancel(context.Background())
 	var out, errOut syncBuffer
 	done := make(chan int, 1)
@@ -96,7 +96,7 @@ func TestLogsFollowStreamsUntilInterrupted(t *testing.T) {
 		testkit.Eventually(t, fmt.Sprintf("%q in the output", want), func() bool { return strings.Contains(out.String(), want) })
 	}
 	wait("svc1 | first")
-	dk.Print("rig-demo-svc1", "second, printed while following")
+	dk.Print("rig-default-demo-svc-svc1", "second, printed while following")
 	wait("svc1 | second, printed while following")
 	cancel()
 	select {

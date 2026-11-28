@@ -940,3 +940,27 @@ type InFlight struct {
 	Ticket string `json:"ticket"`
 	Doing  string `json:"doing"`
 }
+
+// PsResult is what docker.ps answers: the containers this vessel's daemon runs for its
+// tickets, in Docker's order of vessel, ticket, role and name.
+type PsResult struct {
+	Vessel     string  `json:"vessel"`
+	Containers []PsRow `json:"containers"`
+}
+
+// PsRow is one container. The pointers are absent (not zero) when not measured.
+type PsRow struct {
+	Vessel    string   `json:"vessel"`
+	Ticket    string   `json:"ticket"`
+	Role      string   `json:"role"`
+	Service   string   `json:"service,omitempty"`
+	Title     string   `json:"title"`
+	Phase     string   `json:"phase,omitempty"`
+	Agent     string   `json:"agent,omitempty"`
+	Container string   `json:"container"`
+	State     string   `json:"state"`
+	Pids      *int     `json:"pids,omitempty"`
+	MemBytes  *int64   `json:"mem_bytes,omitempty"`
+	CostUSD   *float64 `json:"cost_usd,omitempty"`
+	UpSeconds *int64   `json:"up_seconds,omitempty"`
+}

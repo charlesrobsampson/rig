@@ -46,11 +46,11 @@ func TestStartRunsAContainerServicesAgentInItsOwnContainer(t *testing.T) {
 	if code != 0 || !strings.Contains(stdout, "agent svc1: started") {
 		t.Fatalf("code %d, stdout:\n%s\nstderr %q", code, stdout, stderr)
 	}
-	if c, err := dk.InspectContainer(ctx, "rig-demo-svc1-agent"); err != nil || c.Labels["rig.role"] != "agent" {
+	if c, err := dk.InspectContainer(ctx, "rig-default-demo-coder"); err != nil || c.Labels["rig.role"] != "coder" {
 		t.Errorf("agent container = %+v, %v", c, err)
 	}
 	spawned := term.Spawned()
-	if len(spawned) != 1 || strings.Join(spawned[0].Command[:3], " ") != "docker exec -it" || !strings.Contains(strings.Join(spawned[0].Command, " "), "rig-demo-svc1-agent claude") {
+	if len(spawned) != 1 || strings.Join(spawned[0].Command[:3], " ") != "docker exec -it" || !strings.Contains(strings.Join(spawned[0].Command, " "), "ctr-1 claude") {
 		t.Errorf("pane command = %q, want a docker exec into the agent container", spawned)
 	}
 	if strings.Contains(stdout+stderr, "WARNING") {

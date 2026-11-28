@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"sort"
@@ -20,7 +21,9 @@ import (
 // logSource is one container whose output can be shown, under the name the user knows
 // it by.
 type logSource struct {
-	name, container string
+	name string
+	// role and service find its container by labels.
+	role, service string
 }
 
 // logSources lists a ticket's containers: its services, dependencies, and (in internal
@@ -29,13 +32,13 @@ func logSources(t domain.Ticket) []logSource {
 	var out []logSource
 	for _, svc := range t.Services {
 		if runsInDocker(svc) {
-			out = append(out, logSource{svc.Name, ContainerName(t.ID, svc.Name)})
+			out = append(out, logSource{svc.Name, docker.RoleService, svc.Name})
 		}
 	}
 	for _, dep := range t.Dependencies {
-		out = append(out, logSource{dep.Name, DependencyName(t.ID, dep.Name)})
+		out = append(out, logSource{dep.Name, docker.RoleDependency, dep.Name})
 	}
-	return append(out, logSource{"proxy", ProxyName(t.ID)})
+	return append(out, logSource{"proxy", docker.RoleEgress, ""})
 }
 
 // StreamLogs sends the ticket's container logs, each line tagged with its container's
@@ -78,7 +81,14 @@ func (m *Manager) StreamLogs(ctx context.Context, p api.LogsParams, send func(an
 
 	var readers []namedReader
 	for _, s := range sources {
-		r, err := m.opts.Docker.Logs(ctx, s.container, docker.LogOptions{Tail: p.Tail, Follow: p.Follow})
+		var r io.ReadCloser
+		c, found, err := m.findContainer(ctx, p.Ticket, s.role, s.service)
+		if err == nil && !found {
+			err = docker.ErrNotFound
+		}
+		if err == nil {
+			r, err = m.opts.Docker.Logs(ctx, c.ID, docker.LogOptions{Tail: p.Tail, Follow: p.Follow})
+		}
 		switch {
 		case errors.Is(err, docker.ErrNotFound) && p.Service == "":
 			continue // not started (or no proxy in bridge mode): nothing to show

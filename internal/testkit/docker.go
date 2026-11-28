@@ -42,6 +42,9 @@ type FakeDocker struct {
 	lastBuild    docker.BuildSpec
 	buildHook    func(docker.BuildSpec) error
 	buildLog     []docker.BuildSpec
+	idOnly       bool
+	now          time.Time
+	stats        map[string]docker.ContainerStats
 }
 
 var _ docker.Docker = (*FakeDocker)(nil)
@@ -263,6 +266,64 @@ func (f *FakeDocker) find(nameOrID string) *fakeCtr {
 	return nil
 }
 
+// IDsOnly makes the Docker interface refuse to find a container by its name: only
+// ids work, as for code that must look containers up by their labels. The helpers a
+// test calls on the fake itself (Exit, SetPids, ...) still take names.
+func (f *FakeDocker) IDsOnly() { f.mu.Lock(); f.idOnly = true; f.mu.Unlock() }
+
+// byRef finds a container for an interface call: by id, or by name unless IDsOnly.
+func (f *FakeDocker) byRef(ref string) *fakeCtr {
+	if f.idOnly {
+		return f.ctrs[ref]
+	}
+	return f.find(ref)
+}
+
+// SetTime sets what Time reports; without it the fake has no clock and Time fails.
+func (f *FakeDocker) SetTime(t time.Time) { f.mu.Lock(); f.now = t; f.mu.Unlock() }
+
+func (f *FakeDocker) Time(ctx context.Context) (time.Time, error) {
+	unlock, err := f.begin(ctx)
+	if err != nil {
+		return time.Time{}, err
+	}
+	defer unlock()
+	if f.now.IsZero() {
+		return time.Time{}, fmt.Errorf("%w: the fake has no clock until SetTime", docker.ErrUnavailable)
+	}
+	return f.now, nil
+}
+
+// SetStats sets what ContainerStats reports for a container.
+func (f *FakeDocker) SetStats(nameOrID string, s docker.ContainerStats) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if c := f.find(nameOrID); c != nil {
+		if f.stats == nil {
+			f.stats = map[string]docker.ContainerStats{}
+		}
+		f.stats[c.info.ID] = s
+	}
+}
+
+func (f *FakeDocker) ContainerStats(ctx context.Context, nameOrID string) (docker.ContainerStats, error) {
+	unlock, err := f.begin(ctx)
+	if err != nil {
+		return docker.ContainerStats{}, err
+	}
+	defer unlock()
+	c := f.byRef(nameOrID)
+	if c == nil {
+		return docker.ContainerStats{}, fmt.Errorf("%w: container %s", docker.ErrNotFound, nameOrID)
+	}
+	if c.info.State != docker.StateRunning {
+		return docker.ContainerStats{}, fmt.Errorf("%w: %s", docker.ErrNotRunning, c.info.Name)
+	}
+	s := f.stats[c.info.ID]
+	s.Pids = c.pids
+	return s, nil
+}
+
 func copyLabels(in map[string]string) map[string]string {
 	out := make(map[string]string, len(in))
 	for k, v := range in {
@@ -364,7 +425,7 @@ func (f *FakeDocker) ConnectNetwork(ctx context.Context, container, network stri
 		return err
 	}
 	defer unlock()
-	c := f.find(container)
+	c := f.byRef(container)
 	if c == nil {
 		return fmt.Errorf("%w: container %s", docker.ErrNotFound, container)
 	}
@@ -492,7 +553,7 @@ func (f *FakeDocker) StartContainer(ctx context.Context, nameOrID string) error 
 		return err
 	}
 	defer unlock()
-	c := f.find(nameOrID)
+	c := f.byRef(nameOrID)
 	if c == nil {
 		return fmt.Errorf("%w: container %s", docker.ErrNotFound, nameOrID)
 	}
@@ -521,6 +582,7 @@ func (f *FakeDocker) StartContainer(ctx context.Context, nameOrID string) error 
 	}
 	c.info.Ports = ports
 	c.info.State, c.info.ExitCode = docker.StateRunning, 0
+	c.info.Started = time.Unix(1_700_000_000, 0).UTC() // the fake has no clock: tests read it as a fixed instant
 	if c.spec.Healthcheck != nil || f.healthImages[c.spec.Image] {
 		c.info.Health = docker.HealthStarting
 	}
@@ -579,7 +641,7 @@ func (f *FakeDocker) StopContainer(ctx context.Context, nameOrID string, _ time.
 		return err
 	}
 	defer unlock()
-	c := f.find(nameOrID)
+	c := f.byRef(nameOrID)
 	if c == nil {
 		return fmt.Errorf("%w: container %s", docker.ErrNotFound, nameOrID)
 	}
@@ -593,7 +655,7 @@ func (f *FakeDocker) RemoveContainer(ctx context.Context, nameOrID string, force
 		return err
 	}
 	defer unlock()
-	c := f.find(nameOrID)
+	c := f.byRef(nameOrID)
 	if c == nil {
 		return fmt.Errorf("%w: container %s", docker.ErrNotFound, nameOrID)
 	}
@@ -616,7 +678,7 @@ func (f *FakeDocker) InspectContainer(ctx context.Context, nameOrID string) (doc
 		return docker.ContainerInfo{}, err
 	}
 	defer unlock()
-	c := f.find(nameOrID)
+	c := f.byRef(nameOrID)
 	if c == nil {
 		return docker.ContainerInfo{}, fmt.Errorf("%w: container %s", docker.ErrNotFound, nameOrID)
 	}
@@ -654,7 +716,7 @@ func (f *FakeDocker) ContainerPids(ctx context.Context, nameOrID string) (int, e
 		return 0, err
 	}
 	defer unlock()
-	c := f.find(nameOrID)
+	c := f.byRef(nameOrID)
 	if c == nil {
 		return 0, fmt.Errorf("%w: container %s", docker.ErrNotFound, nameOrID)
 	}
@@ -669,7 +731,7 @@ func (f *FakeDocker) Exec(ctx context.Context, nameOrID string, spec docker.Exec
 	if err != nil {
 		return docker.ExecResult{}, err
 	}
-	c := f.find(nameOrID)
+	c := f.byRef(nameOrID)
 	if c == nil {
 		unlock()
 		return docker.ExecResult{}, fmt.Errorf("%w: container %s", docker.ErrNotFound, nameOrID)
@@ -696,7 +758,7 @@ func (f *FakeDocker) Logs(ctx context.Context, nameOrID string, opts docker.LogO
 	if err != nil {
 		return nil, err
 	}
-	c := f.find(nameOrID)
+	c := f.byRef(nameOrID)
 	if c == nil {
 		unlock()
 		return nil, fmt.Errorf("%w: container %s", docker.ErrNotFound, nameOrID)
