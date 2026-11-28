@@ -60,12 +60,7 @@ func (m *Manager) prepareContainerAgent(ctx context.Context, l loaded, svc domai
 		}
 		base = m.imageTag(l.id, toolchain) // the service's own toolchain
 	}
-	var image string
-	if svc.Name == domain.TesterService && l.ticket.Review != nil {
-		image, err = m.agentImages.EnsureWithTmux(ctx, base)
-	} else {
-		image, _, err = m.agentImages.Ensure(ctx, base)
-	}
+	image, _, err := m.agentImages.Ensure(ctx, base)
 	if err != nil {
 		return agentLaunch{}, err
 	}
