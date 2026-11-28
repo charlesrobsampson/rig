@@ -1,0 +1,107 @@
+//go:build docker
+
+package lifecycle_test
+
+import (
+	"context"
+	"github.com/charlesrobsampson/rig/internal/api"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/charlesrobsampson/rig/internal/config"
+	"github.com/charlesrobsampson/rig/internal/docker"
+	"github.com/charlesrobsampson/rig/internal/docker/dockercli"
+	"github.com/charlesrobsampson/rig/internal/domain"
+	"github.com/charlesrobsampson/rig/internal/lifecycle"
+	"github.com/charlesrobsampson/rig/internal/terminal"
+	"github.com/charlesrobsampson/rig/internal/testkit"
+)
+
+// The real-Docker counterpart of
+// TestStartRecreatesARunningContainerWithoutInitOrWithAnotherLimitAndKeepsTheCheckout.
+// Starting builds the agent image on the first run (it needs network access), so the
+// test skips unless Docker answers and the agent base image is local
+// (RIG_DOCKER_TEST_AGENT_BASE, default debian:bookworm-slim).
+func TestStartOnARealContainerWithoutInitRecreatesItAndKeepsTheCheckout(t *testing.T) {
+	dk := dockercli.New(dockercli.Options{})
+	if err := dk.Ping(ctx); err != nil {
+		t.Skipf("Docker is not available: %v", err)
+	}
+	base := os.Getenv("RIG_DOCKER_TEST_AGENT_BASE")
+	if base == "" {
+		base = "debian:bookworm-slim"
+	}
+	if ok, _ := dk.ImageExists(ctx, base); !ok {
+		t.Skipf("image %s is not present locally (set RIG_DOCKER_TEST_AGENT_BASE or docker pull it)", base)
+	}
+
+	f := newFixture(t, domain.SandboxContainer)
+	term := testkit.NewFakeTerminal()
+	f.lc = lifecycle.New(lifecycle.Options{
+		Dir: f.dir, States: f.states, Bus: f.bus, Docker: dk, Backend: term, BackendName: "fake", EgressBinary: fakeProxyBinary,
+		HealthProbe: func(context.Context, string) bool { return true },
+		Global: config.Global{Defaults: config.Defaults{Sandbox: domain.SandboxContainer, NetworkMode: domain.NetworkBridge, BranchPrefix: "rig/"},
+			Docker: config.Docker{AgentBase: base, ClaudeVersion: "latest", AgentPidsLimit: 4096}},
+		ServiceStartTimeout: 60 * time.Second, HealthPoll: 50 * time.Millisecond, Settle: 20 * time.Millisecond,
+	})
+	id := "rigt-init-" + strconv.Itoa(os.Getpid())
+	f.create(id, testkit.NewRepo(t))
+	name := lifecycle.AgentContainerName(id, "svc1")
+	t.Cleanup(func() {
+		f.lc.Stop(ctx, api.TicketStopParams{ID: id, Force: true})
+		dk.RemoveContainer(ctx, name, true)
+	})
+
+	res := f.mustStart(id, domain.SandboxContainer)
+	checkout := res.Checkouts[0].Path
+	scratch := filepath.Join(checkout, "uncommitted.txt")
+	if err := os.WriteFile(scratch, []byte("work in progress"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	inspect := func(name string) string {
+		out, err := exec.Command("docker", "inspect", "--format", "{{.Id}} {{json .HostConfig.Init}} {{.HostConfig.PidsLimit}} {{.State.Running}}", name).CombinedOutput()
+		if err != nil {
+			t.Fatalf("docker inspect: %v: %s", err, out)
+		}
+		return strings.TrimSpace(string(out))
+	}
+	if got := inspect(name); !strings.HasSuffix(got, " true 4096 true") {
+		t.Fatalf("a container rig creates: %q, want init true and limit 4096", got)
+	}
+
+	// Make it look like a container from before rig used an init.
+	old, err := dk.InspectContainer(ctx, name)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := dk.RemoveContainer(ctx, name, true); err != nil {
+		t.Fatal(err)
+	}
+	legacy, err := dk.CreateContainer(ctx, docker.ContainerSpec{Name: name, Image: old.Image, Labels: old.Labels,
+		Mounts: old.Mounts, Command: []string{"sleep", "infinity"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := dk.StartContainer(ctx, legacy.ID); err != nil {
+		t.Fatal(err)
+	}
+	if got := inspect(name); !strings.Contains(got, " false ") {
+		t.Fatalf("the legacy container: %q, want no init", got)
+	}
+	term.Exit(terminal.PaneID(res.Agents[0].PaneID), 0)
+
+	again := f.mustStart(id, domain.SandboxContainer).Agents[0]
+	got := inspect(name)
+	if !again.Launched || strings.HasPrefix(got, legacy.ID) || !strings.HasSuffix(got, " true 4096 true") {
+		t.Errorf("agent %+v, container %s -> %q: want a new running container with an init and the limit", again, legacy.ID, got)
+	}
+	if b, err := os.ReadFile(scratch); err != nil || string(b) != "work in progress" {
+		t.Errorf("the checkout's uncommitted file after recreate: %q, %v", b, err)
+	}
+}
