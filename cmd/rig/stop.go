@@ -43,7 +43,7 @@ out (see rig closeout). Stopping a ticket that is done closes it out the same wa
 				return usageError(errors.New("--discard removes the checkouts; it cannot be used with --keep-checkouts"))
 			case p.Abandon && (p.Discard || p.KeepCheckouts):
 				return usageError(errors.New("--abandon cannot be used with --discard or --keep-checkouts"))
-			case p.Discard && !yes && !confirm(cmd, "--discard throws away all the work of "+p.ID+": its checkouts and its branch in the main repository. Continue? [y/N] "):
+			case p.Discard && !yes && !confirm(cmd, "--discard throws away all the work of "+p.ID+": its checkouts, its branch in the main repository, and its containers and networks; the ticket directory is kept as "+p.ID+".discarded-<time>. Continue? [y/N] "):
 				return fmt.Errorf("aborted")
 			case p.Force && !p.Discard && !yes && !confirm(cmd, "--force discards uncommitted work in the checkouts of "+p.ID+". Continue? [y/N] "):
 				return fmt.Errorf("aborted")
@@ -72,6 +72,12 @@ out (see rig closeout). Stopping a ticket that is done closes it out the same wa
 			}
 			if len(res.Services) == 0 && len(res.Resources) == 0 {
 				fmt.Fprintf(cmd.OutOrStdout(), "%s is already stopped\n", p.ID)
+			}
+			if len(res.Ignored) > 0 {
+				fmt.Fprintf(cmd.OutOrStdout(), "\nignored these problems in ticket.yaml:\n  - %s\n", strings.Join(res.Ignored, "\n  - "))
+			}
+			if res.Unreadable != "" {
+				fmt.Fprintf(cmd.OutOrStdout(), "\ncould not read the services of %s (%s); no checkout or branch was removed\n", p.ID, res.Unreadable)
 			}
 			if res.Archive != "" {
 				fmt.Fprintf(cmd.OutOrStdout(), "\narchived as: %s\n", res.Archive)

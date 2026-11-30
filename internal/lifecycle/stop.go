@@ -36,7 +36,7 @@ type stopTarget struct {
 // that could not be stopped may still be using them. Running stop again retries. A
 // ticket that is already stopped is a no-op.
 func (m *Manager) Stop(ctx context.Context, p api.TicketStopParams) (result api.TicketStopResult, err error) {
-	l, unlock, err := m.begin(p.ID)
+	l, unlock, err := m.beginLoad(p.ID, p.Discard)
 	if err != nil {
 		return api.TicketStopResult{}, err
 	}
@@ -58,6 +58,9 @@ func (m *Manager) Stop(ctx context.Context, p api.TicketStopParams) (result api.
 		return api.TicketStopResult{}, invalid("abandon removes the checkouts and closes the ticket; it cannot be used with discard or keep checkouts")
 	}
 	result, err = m.stopLocked(ctx, l, p)
+	if err == nil {
+		result.Ignored, result.Unreadable = l.ignored, l.unreadable
+	}
 	var apiErr *api.Error
 	if p.Abandon && errors.As(err, &apiErr) && apiErr.Code == api.CodeConflict && strings.Contains(apiErr.Message, "nothing to stop") {
 		result, err = api.TicketStopResult{}, nil // never started: there is nothing to tear down
@@ -171,7 +174,7 @@ func (m *Manager) stopLocked(ctx context.Context, l loaded, p api.TicketStopPara
 			}
 			info.Removed = true
 		}
-		if p.Discard {
+		if p.Discard && tg.svc.Repo != "" && tg.svc.Branch != "" {
 			deleted, err := git.DeleteBranch(ctx, tg.svc.Repo, tg.svc.Branch)
 			if err != nil {
 				checkoutFailures = append(checkoutFailures, fmt.Sprintf("%s: delete branch %s: %v", tg.svc.Name, tg.svc.Branch, err))
@@ -197,6 +200,9 @@ func (m *Manager) stopLocked(ctx context.Context, l loaded, p api.TicketStopPara
 		return api.TicketStopResult{}, &api.Error{Code: api.CodeInternal, Message: "some checkouts could not be removed", Details: checkoutFailures}
 	}
 
+	if l.unreadable != "" || len(l.ignored) > 0 {
+		return result, nil // the registry cannot summarise a ticket that does not validate
+	}
 	res, err := m.reg.Get(p.ID)
 	if err != nil {
 		return api.TicketStopResult{}, err

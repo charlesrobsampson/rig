@@ -553,3 +553,92 @@ func TestDiscardOfATicketThatWasNeverStartedArchivesItAndFreesTheID(t *testing.T
 	f.create("demo", repo) // the id is free again
 	f.mustStart("demo", "")
 }
+
+// breakTicket makes the ticket's ticket.yaml fail validation (a review of several
+// services without review.of), as jybe once did, or unreadable when garbage is set.
+func (f *fixture) breakTicket(id string, garbage bool) {
+	f.t.Helper()
+	path := filepath.Join(f.dir, id, "ticket.yaml")
+	data, err := os.ReadFile(path)
+	if err != nil {
+		f.t.Fatal(err)
+	}
+	if garbage {
+		data = []byte("id: [unclosed\n")
+	} else {
+		data = append(data, "review: {}\n"...)
+	}
+	if err := os.WriteFile(path, data, 0o644); err != nil {
+		f.t.Fatal(err)
+	}
+}
+
+func TestDiscardWorksOnATicketWhoseYAMLFailsValidation(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, domain.SandboxContainer)
+	repo1, repo2 := testkit.NewRepo(t), testkit.NewRepo(t)
+	f.create("demo", repo1, repo2)
+	started := f.mustStart("demo", "")
+	commitAt(t, started.Checkouts[0].Path, "work.txt", "x\n")
+	f.mustStop("demo", false, true)
+	f.breakTicket("demo", false)
+
+	if _, err := f.lc.Stop(ctx, api.TicketStopParams{ID: "demo"}); err == nil || !strings.Contains(err.Error(), "review.of") {
+		t.Fatalf("plain stop = %v, want the validation error", err)
+	}
+	if !exists(filepath.Join(f.dir, "demo")) {
+		t.Fatal("a refused stop archived the ticket")
+	}
+
+	res, err := f.lc.Stop(ctx, api.TicketStopParams{ID: "demo", Discard: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(res.Ignored) != 1 || !strings.Contains(res.Ignored[0], "review.of") || res.Unreadable != "" {
+		t.Errorf("ignored = %v, unreadable = %q", res.Ignored, res.Unreadable)
+	}
+	if res.Archive == "" || !exists(filepath.Join(res.Archive, "ticket.yaml")) || exists(filepath.Join(f.dir, "demo")) {
+		t.Errorf("the ticket was not archived: %q", res.Archive)
+	}
+	for _, c := range started.Checkouts {
+		if exists(c.Path) {
+			t.Errorf("checkout %s was not removed", c.Path)
+		}
+	}
+	if branchTip(repo1, "rig/demo/svc1") != "" {
+		t.Error("the branch was not deleted")
+	}
+	f.create("demo", repo1) // the id is free again
+}
+
+func TestDiscardArchivesATicketWhoseYAMLCannotBeRead(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, domain.SandboxContainer)
+	repo := testkit.NewRepo(t)
+	f.create("demo", repo)
+	f.breakTicket("demo", true)
+	if _, err := f.lc.Stop(ctx, api.TicketStopParams{ID: "demo"}); err == nil {
+		t.Fatal("plain stop accepted unreadable yaml")
+	}
+	res, err := f.lc.Stop(ctx, api.TicketStopParams{ID: "demo", Discard: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.Unreadable == "" || len(res.Ignored) != 0 {
+		t.Errorf("unreadable = %q, ignored = %v", res.Unreadable, res.Ignored)
+	}
+	if !exists(filepath.Join(res.Archive, "ticket.yaml")) || exists(filepath.Join(f.dir, "demo")) {
+		t.Errorf("the ticket was not archived: %q", res.Archive)
+	}
+}
+
+func TestDiscardOfAValidTicketIgnoresNothing(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, domain.SandboxContainer)
+	f.create("demo", testkit.NewRepo(t))
+	f.mustStart("demo", "")
+	res, err := f.lc.Stop(ctx, api.TicketStopParams{ID: "demo", Discard: true})
+	if err != nil || len(res.Ignored) != 0 || res.Unreadable != "" {
+		t.Errorf("res = %+v, err = %v", res, err)
+	}
+}

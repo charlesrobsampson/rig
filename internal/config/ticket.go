@@ -55,6 +55,29 @@ func ParseTicket(data []byte, opts TicketOptions) (domain.Ticket, error) {
 	return t, nil
 }
 
+// ParseTicketLenient is ParseTicket for a caller that must still act on an invalid
+// ticket (discarding it): validation problems and unknown keys come back as problems
+// next to whatever could be read. The error is only for yaml that cannot be read at all.
+func ParseTicketLenient(data []byte, opts TicketOptions) (t domain.Ticket, problems []string, err error) {
+	if len(bytes.TrimSpace(data)) == 0 {
+		return domain.Ticket{}, nil, errors.New("ticket.yaml is empty")
+	}
+	if err := yaml.Unmarshal(data, &t); err != nil {
+		return domain.Ticket{}, nil, fmt.Errorf("parse ticket.yaml: %w", err)
+	}
+	var strict domain.Ticket
+	dec := yaml.NewDecoder(bytes.NewReader(data))
+	dec.KnownFields(true)
+	if err := dec.Decode(&strict); err != nil {
+		problems = append(problems, err.Error())
+	}
+	repoCheck := opts.RepoCheck
+	if repoCheck == nil {
+		repoCheck = requireDirectory
+	}
+	return t, append(problems, validateTicket(&t, repoCheck)...), nil
+}
+
 func requireDirectory(path string) error {
 	if info, err := os.Stat(path); err != nil || !info.IsDir() {
 		return errors.New("not an existing directory")

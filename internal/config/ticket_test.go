@@ -322,3 +322,25 @@ func TestAServiceMayNotBeNamedTesterOnlyWhenThereIsATester(t *testing.T) {
 		t.Errorf("without a tester block: %v", err)
 	}
 }
+
+func TestParseTicketLenientReturnsTheProblemsAndTheTicket(t *testing.T) {
+	const doc = "id: demo\ntitle: T\nservices:\n  - {name: a, repo: /r, branch: b}\n  - {name: b, repo: /r2, branch: c}\nreview: {}\n"
+	if _, err := config.ParseTicket([]byte(doc), config.TicketOptions{RepoCheck: func(string) error { return nil }}); err == nil {
+		t.Fatal("setup: the strict parse accepted the ticket")
+	}
+	tk, problems, err := config.ParseTicketLenient([]byte(doc), config.TicketOptions{RepoCheck: func(string) error { return nil }})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(tk.Services) != 2 || len(problems) != 1 || !strings.Contains(problems[0], "review.of") {
+		t.Errorf("ticket = %+v, problems = %v", tk, problems)
+	}
+	if _, problems, err := config.ParseTicketLenient([]byte("id: demo\nbogus: 1\n"), config.TicketOptions{}); err != nil || len(problems) == 0 {
+		t.Errorf("unknown key: problems = %v, err = %v", problems, err)
+	}
+	for _, bad := range []string{"", "id: [unclosed\n"} {
+		if _, _, err := config.ParseTicketLenient([]byte(bad), config.TicketOptions{}); err == nil {
+			t.Errorf("%q: no error for yaml that cannot be read", bad)
+		}
+	}
+}

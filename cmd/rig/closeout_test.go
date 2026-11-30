@@ -68,3 +68,25 @@ func TestGCReportsDiskUseAsJSONAndAsATable(t *testing.T) {
 		t.Errorf("table: code %d\n%s", code, stdout)
 	}
 }
+
+func TestStopDiscardWorksOnATicketWhoseYAMLIsInvalid(t *testing.T) {
+	home, d, _, _ := startedTicket(t)
+	yaml := filepath.Join(home, "tickets", "demo", "ticket.yaml")
+	data, err := os.ReadFile(yaml)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(yaml, append(data, "review: {}\nservices_typo: 1\n"...), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, stderr, code := rig(t, d, "stop", "demo"); code == 0 || !strings.Contains(stderr, "ticket.yaml") {
+		t.Errorf("plain stop: code %d, stderr %q; want the validation error", code, stderr)
+	}
+	stdout, stderr, code := rig(t, d, "stop", "demo", "--discard", "--yes")
+	if code != 0 || !strings.Contains(stdout, "ignored these problems in ticket.yaml") || !strings.Contains(stdout, "services_typo") || !strings.Contains(stdout, "archived as:") {
+		t.Fatalf("code %d, stdout %q, stderr %q", code, stdout, stderr)
+	}
+	if _, err := os.Stat(filepath.Join(home, "tickets", "demo")); !os.IsNotExist(err) {
+		t.Error("the ticket directory is still there")
+	}
+}
