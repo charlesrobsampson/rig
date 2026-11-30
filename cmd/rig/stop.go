@@ -43,7 +43,7 @@ out (see rig closeout). Stopping a ticket that is done closes it out the same wa
 				return usageError(errors.New("--discard removes the checkouts; it cannot be used with --keep-checkouts"))
 			case p.Abandon && (p.Discard || p.KeepCheckouts):
 				return usageError(errors.New("--abandon cannot be used with --discard or --keep-checkouts"))
-			case p.Discard && !yes && !confirm(cmd, "--discard throws away all the work of "+p.ID+": its checkouts, its branch in the main repository, and its containers and networks; the ticket directory is kept as "+p.ID+".discarded-<time>. Continue? [y/N] "):
+			case p.Discard && !yes && !confirm(cmd, "--discard throws away all the work of "+p.ID+": its checkouts and its branch in the main repository (those ticket.yaml still names), and its containers and networks; the ticket directory is kept as "+p.ID+".discarded-<time>. Continue? [y/N] "):
 				return fmt.Errorf("aborted")
 			case p.Force && !p.Discard && !yes && !confirm(cmd, "--force discards uncommitted work in the checkouts of "+p.ID+". Continue? [y/N] "):
 				return fmt.Errorf("aborted")

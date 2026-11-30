@@ -90,3 +90,14 @@ func TestStopDiscardWorksOnATicketWhoseYAMLIsInvalid(t *testing.T) {
 		t.Error("the ticket directory is still there")
 	}
 }
+
+func TestStopDiscardSaysWhenTheServicesCouldNotBeRead(t *testing.T) {
+	home, d, _, _ := startedTicket(t)
+	if err := os.WriteFile(filepath.Join(home, "tickets", "demo", "ticket.yaml"), []byte("id: [unclosed\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	stdout, stderr, code := rig(t, d, "stop", "demo", "--discard", "--yes")
+	if code != 0 || !strings.Contains(stdout, "could not read the services of demo") || !strings.Contains(stdout, "archived as:") {
+		t.Fatalf("code %d, stdout %q, stderr %q", code, stdout, stderr)
+	}
+}

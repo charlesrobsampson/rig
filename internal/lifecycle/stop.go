@@ -41,6 +41,9 @@ func (m *Manager) Stop(ctx context.Context, p api.TicketStopParams) (result api.
 		return api.TicketStopResult{}, err
 	}
 	defer unlock()
+	if p.Discard {
+		l.ticket.Services = dropUnsafeServices(&l)
+	}
 	// A discarded ticket's directory is archived once everything of it is gone, so the
 	// id can be used again; it runs before the unlock.
 	defer func() {
@@ -174,7 +177,7 @@ func (m *Manager) stopLocked(ctx context.Context, l loaded, p api.TicketStopPara
 			}
 			info.Removed = true
 		}
-		if p.Discard && tg.svc.Repo != "" && tg.svc.Branch != "" {
+		if p.Discard {
 			deleted, err := git.DeleteBranch(ctx, tg.svc.Repo, tg.svc.Branch)
 			if err != nil {
 				checkoutFailures = append(checkoutFailures, fmt.Sprintf("%s: delete branch %s: %v", tg.svc.Name, tg.svc.Branch, err))
@@ -200,9 +203,6 @@ func (m *Manager) stopLocked(ctx context.Context, l loaded, p api.TicketStopPara
 		return api.TicketStopResult{}, &api.Error{Code: api.CodeInternal, Message: "some checkouts could not be removed", Details: checkoutFailures}
 	}
 
-	if l.unreadable != "" || len(l.ignored) > 0 {
-		return result, nil // the registry cannot summarise a ticket that does not validate
-	}
 	res, err := m.reg.Get(p.ID)
 	if err != nil {
 		return api.TicketStopResult{}, err
@@ -316,4 +316,19 @@ func (m *Manager) archive(id string) (string, error) {
 		}
 		return to, m.rename(from, to)
 	}
+}
+
+// dropUnsafeServices keeps the services a discard may act on. A lenient load can hand in
+// a service with no absolute repo or no branch: git would run against the daemon's own
+// directory, so such a service's checkout and branch are left alone and said so.
+func dropUnsafeServices(l *loaded) []domain.Service {
+	var safe []domain.Service
+	for _, svc := range l.ticket.Services {
+		if filepath.IsAbs(svc.Repo) && svc.Branch != "" {
+			safe = append(safe, svc)
+			continue
+		}
+		l.ignored = append(l.ignored, fmt.Sprintf("service %q: its repo is not an absolute path or its branch is empty, so its checkout and branch were not removed", svc.Name))
+	}
+	return safe
 }
