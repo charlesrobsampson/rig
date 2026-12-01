@@ -36,11 +36,14 @@ type stopTarget struct {
 // that could not be stopped may still be using them. Running stop again retries. A
 // ticket that is already stopped is a no-op.
 func (m *Manager) Stop(ctx context.Context, p api.TicketStopParams) (result api.TicketStopResult, err error) {
-	l, unlock, err := m.begin(p.ID)
+	l, unlock, err := m.beginLoad(p.ID, p.Discard)
 	if err != nil {
 		return api.TicketStopResult{}, err
 	}
 	defer unlock()
+	if p.Discard {
+		l.ticket.Services = dropUnsafeServices(&l)
+	}
 	// A discarded ticket's directory is archived once everything of it is gone, so the
 	// id can be used again; it runs before the unlock.
 	defer func() {
@@ -58,6 +61,9 @@ func (m *Manager) Stop(ctx context.Context, p api.TicketStopParams) (result api.
 		return api.TicketStopResult{}, invalid("abandon removes the checkouts and closes the ticket; it cannot be used with discard or keep checkouts")
 	}
 	result, err = m.stopLocked(ctx, l, p)
+	if err == nil {
+		result.Ignored, result.Unreadable = l.ignored, l.unreadable
+	}
 	var apiErr *api.Error
 	if p.Abandon && errors.As(err, &apiErr) && apiErr.Code == api.CodeConflict && strings.Contains(apiErr.Message, "nothing to stop") {
 		result, err = api.TicketStopResult{}, nil // never started: there is nothing to tear down
@@ -310,4 +316,19 @@ func (m *Manager) archive(id string) (string, error) {
 		}
 		return to, m.rename(from, to)
 	}
+}
+
+// dropUnsafeServices keeps the services a discard may act on. A lenient load can hand in
+// a service with no absolute repo or no branch: git would run against the daemon's own
+// directory, so such a service's checkout and branch are left alone and said so.
+func dropUnsafeServices(l *loaded) []domain.Service {
+	var safe []domain.Service
+	for _, svc := range l.ticket.Services {
+		if filepath.IsAbs(svc.Repo) && svc.Branch != "" {
+			safe = append(safe, svc)
+			continue
+		}
+		l.ignored = append(l.ignored, fmt.Sprintf("service %q: its repo is not an absolute path or its branch is empty, so its checkout and branch were not removed", svc.Name))
+	}
+	return safe
 }

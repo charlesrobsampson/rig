@@ -553,3 +553,150 @@ func TestDiscardOfATicketThatWasNeverStartedArchivesItAndFreesTheID(t *testing.T
 	f.create("demo", repo) // the id is free again
 	f.mustStart("demo", "")
 }
+
+// breakTicket makes the ticket's ticket.yaml fail validation (a review of several
+// services without review.of), as jybe once did, or unreadable when garbage is set.
+func (f *fixture) breakTicket(id string, garbage bool) {
+	f.t.Helper()
+	path := filepath.Join(f.dir, id, "ticket.yaml")
+	data, err := os.ReadFile(path)
+	if err != nil {
+		f.t.Fatal(err)
+	}
+	if garbage {
+		data = []byte("id: [unclosed\n")
+	} else {
+		data = append(data, "review: {}\n"...)
+	}
+	if err := os.WriteFile(path, data, 0o644); err != nil {
+		f.t.Fatal(err)
+	}
+}
+
+func TestDiscardWorksOnATicketWhoseYAMLFailsValidation(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, domain.SandboxContainer)
+	repo1, repo2 := testkit.NewRepo(t), testkit.NewRepo(t)
+	f.create("demo", repo1, repo2)
+	started := f.mustStart("demo", "")
+	f.breakTicket("demo", false)
+
+	if _, err := f.lc.Stop(ctx, api.TicketStopParams{ID: "demo"}); err == nil || !strings.Contains(err.Error(), "review.of") {
+		t.Fatalf("plain stop = %v, want the validation error", err)
+	}
+	if !exists(filepath.Join(f.dir, "demo")) {
+		t.Fatal("a refused stop archived the ticket")
+	}
+
+	res, err := f.lc.Stop(ctx, api.TicketStopParams{ID: "demo", Discard: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(res.Ignored) != 1 || !strings.Contains(res.Ignored[0], "review.of") || res.Unreadable != "" {
+		t.Errorf("ignored = %v, unreadable = %q", res.Ignored, res.Unreadable)
+	}
+	if res.Archive == "" || !exists(filepath.Join(res.Archive, "ticket.yaml")) || exists(filepath.Join(f.dir, "demo")) {
+		t.Errorf("the ticket was not archived: %q", res.Archive)
+	}
+	for _, c := range started.Checkouts {
+		if exists(c.Path) {
+			t.Errorf("checkout %s was not removed", c.Path)
+		}
+	}
+	if branchTip(repo1, "rig/demo/svc1") != "" {
+		t.Error("the branch was not deleted")
+	}
+	f.create("demo", repo1) // the id is free again
+}
+
+func TestDiscardOfAStartedTicketWhoseYAMLCannotBeReadSweepsContainersAndKeepsCheckouts(t *testing.T) {
+	t.Parallel()
+	f, dk, _ := agentsFixture(t, nil)
+	f.create("demo", testkit.NewRepo(t))
+	started := f.mustStart("demo", domain.SandboxContainer)
+	dk.AddImage("img")
+	if _, err := dk.CreateContainer(ctx, docker.ContainerSpec{Name: "rig-demo-extra", Image: "img", Labels: docker.Labels("demo", "", docker.RoleAgent)}); err != nil {
+		t.Fatal(err)
+	}
+	f.breakTicket("demo", true)
+	if _, err := f.lc.Stop(ctx, api.TicketStopParams{ID: "demo"}); err == nil {
+		t.Fatal("plain stop accepted unreadable yaml")
+	}
+	res, err := f.lc.Stop(ctx, api.TicketStopParams{ID: "demo", Discard: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.Unreadable == "" || len(res.Ignored) != 0 {
+		t.Errorf("unreadable = %q, ignored = %v", res.Unreadable, res.Ignored)
+	}
+	if !exists(filepath.Join(res.Archive, "ticket.yaml")) || exists(filepath.Join(f.dir, "demo")) {
+		t.Errorf("the ticket was not archived: %q", res.Archive)
+	}
+	// The checkout lives inside the ticket directory, so it is kept in the archive.
+	checkout := started.Checkouts[0].Path
+	if rel, err := filepath.Rel(filepath.Join(f.dir, "demo"), checkout); err != nil || strings.HasPrefix(rel, "..") {
+		t.Fatalf("setup: checkout %s is not inside the ticket directory", checkout)
+	} else if !exists(filepath.Join(res.Archive, rel)) {
+		t.Error("a checkout that cannot be found through ticket.yaml was removed")
+	}
+	if _, err := dk.InspectContainer(ctx, "rig-demo-extra"); err == nil {
+		t.Error("the ticket's container was not swept")
+	}
+}
+
+func TestDiscardOfAnUnreadableTicketThatNeverStartedArchivesIt(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, domain.SandboxContainer)
+	f.create("demo", testkit.NewRepo(t))
+	f.breakTicket("demo", true)
+	res, err := f.lc.Stop(ctx, api.TicketStopParams{ID: "demo", Discard: true})
+	if err != nil || res.Unreadable == "" || !exists(filepath.Join(res.Archive, "ticket.yaml")) {
+		t.Errorf("res = %+v, err = %v", res, err)
+	}
+}
+
+func TestDiscardNeverDeletesABranchOfAServiceWithAnInvalidRepo(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, domain.SandboxContainer)
+	repo := testkit.NewRepo(t)
+	f.create("demo", repo)
+	started := f.mustStart("demo", "")
+	commitAt(t, started.Checkouts[0].Path, "work.txt", "x\n")
+	f.mustStop("demo", false, true)
+	if branchTip(repo, "rig/demo/svc1") == "" {
+		t.Fatal("setup: the branch was not imported")
+	}
+	yamlPath := filepath.Join(f.dir, "demo", "ticket.yaml")
+	data, err := os.ReadFile(yamlPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	relative := strings.ReplaceAll(string(data), repo.Dir, "../elsewhere")
+	if relative == string(data) {
+		t.Fatal("setup: the repo is not in ticket.yaml")
+	}
+	if err := os.WriteFile(yamlPath, []byte(relative), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	res, err := f.lc.Stop(ctx, api.TicketStopParams{ID: "demo", Discard: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(res.Ignored) < 2 || len(res.Services) != 0 || branchTip(repo, "rig/demo/svc1") == "" {
+		t.Errorf("ignored = %v, services = %+v", res.Ignored, res.Services)
+	}
+	if !exists(res.Archive) {
+		t.Error("the ticket was not archived")
+	}
+}
+
+func TestDiscardOfAValidTicketIgnoresNothing(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, domain.SandboxContainer)
+	f.create("demo", testkit.NewRepo(t))
+	f.mustStart("demo", "")
+	res, err := f.lc.Stop(ctx, api.TicketStopParams{ID: "demo", Discard: true})
+	if err != nil || len(res.Ignored) != 0 || res.Unreadable != "" {
+		t.Errorf("res = %+v, err = %v", res, err)
+	}
+}

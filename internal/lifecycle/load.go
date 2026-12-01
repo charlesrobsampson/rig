@@ -18,11 +18,21 @@ type loaded struct {
 	statePath string
 	ticket    domain.Ticket
 	state     state.State
+	// ignored and unreadable are set by a lenient load: the ticket.yaml problems it
+	// went on despite, and why the services could not be read at all.
+	ignored    []string
+	unreadable string
 }
 
 // begin validates the id, takes the ticket's lock, and reads ticket.yaml and
 // state.json. Callers must call unlock when done (it is nil when err is set).
 func (m *Manager) begin(id string) (l loaded, unlock func(), err error) {
+	return m.beginLoad(id, false)
+}
+
+// beginLoad is begin; lenient (a discard, which must work on a broken ticket) goes on
+// with the problems of ticket.yaml, and with no services when it cannot be parsed.
+func (m *Manager) beginLoad(id string, lenient bool) (l loaded, unlock func(), err error) {
 	if err := domain.ValidateTicketID(id); err != nil {
 		return loaded{}, nil, invalid("%v", err)
 	}
@@ -38,8 +48,16 @@ func (m *Manager) begin(id string) (l loaded, unlock func(), err error) {
 		return loaded{}, nil, &api.Error{Code: api.CodeNotFound, Message: fmt.Sprintf("ticket %q not found", id)}
 	}
 	// Repositories are checked where they matter (start), not for every operation.
-	l.ticket, err = config.LoadTicket(filepath.Join(l.dir, "ticket.yaml"), config.TicketOptions{RepoCheck: func(string) error { return nil }})
-	if err != nil {
+	opts := config.TicketOptions{RepoCheck: func(string) error { return nil }}
+	if lenient {
+		data, rerr := os.ReadFile(filepath.Join(l.dir, "ticket.yaml"))
+		if rerr == nil {
+			l.ticket, l.ignored, rerr = config.ParseTicketLenient(data, opts)
+		}
+		if rerr != nil {
+			l.ticket, l.unreadable = domain.Ticket{}, rerr.Error()
+		}
+	} else if l.ticket, err = config.LoadTicket(filepath.Join(l.dir, "ticket.yaml"), opts); err != nil {
 		return loaded{}, nil, invalid("%v", err)
 	}
 	l.statePath = filepath.Join(l.dir, "state.json")

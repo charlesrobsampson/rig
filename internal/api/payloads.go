@@ -247,6 +247,11 @@ type TicketStopResult struct {
 	// Archive is where a discarding stop put the ticket's directory
 	// (<id>.discarded-<time>), absent for any other stop.
 	Archive string `json:"archive,omitempty"`
+	// Ignored lists the ticket.yaml validation problems a discard went ahead despite.
+	Ignored []string `json:"ignored,omitempty"`
+	// Unreadable is why a discard could not read the ticket's services (ticket.yaml
+	// could not be parsed); the checkouts of such a ticket are not removed.
+	Unreadable string `json:"unreadable,omitempty"`
 }
 
 // StopInfo says what happened to one service's checkout.
