@@ -3,9 +3,12 @@ package harness
 import (
 	"encoding/json"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
+	"time"
 
 	"github.com/charlesrobsampson/rig/internal/config"
 	"github.com/charlesrobsampson/rig/internal/domain"
@@ -70,6 +73,9 @@ func (c ClaudeCode) Command(r Request) (Launch, error) {
 	if err != nil {
 		return Launch{}, err
 	}
+	if r.ResumeSession != "" && !ValidSessionID(r.ResumeSession) {
+		return Launch{}, fmt.Errorf("%q is not a session id", r.ResumeSession)
+	}
 	prompt, err := Prompt(r)
 	if err != nil {
 		return Launch{}, err
@@ -111,11 +117,17 @@ func (c ClaudeCode) Command(r Request) (Launch, error) {
 	// The ticket directory holds the files the agent works from and writes to (plan.md,
 	// tasks.md, contract.md, manual-tests.md); without this every edit there would ask.
 	command := []string{"claude", "--settings", settingsJSON}
+	if r.ResumeSession != "" {
+		command = append(command, "--resume", r.ResumeSession)
+	}
 	if r.Model != "" {
 		command = append(command, "--model", r.Model)
 	}
 	if addDir := firstNonEmpty(r.AgentTicketDir, r.TicketDir); addDir != "" {
 		command = append(command, "--add-dir", addDir)
+	}
+	if r.ResumeSession != "" {
+		return Launch{Command: command, Env: env, Dir: r.Dir}, nil
 	}
 	// "--" ends the options: --add-dir takes several values, and without it Claude Code
 	// reads the prompt as one more directory and starts with no instructions.
@@ -428,4 +440,33 @@ func testerPrompt(r Request) (string, error) {
 	}
 	b.WriteString("\nWait for the first round; it is typed to you.\n")
 	return b.String(), nil
+}
+
+var sessionID = regexp.MustCompile(`^[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}$`)
+
+// ValidSessionID says whether s looks like a Claude Code session id (a UUID). Anything
+// else is never passed to `--resume`.
+func ValidSessionID(s string) bool { return sessionID.MatchString(s) }
+
+// LatestSession is the id of the newest session in a Claude Code configuration
+// directory: the transcript under projects/ that was written last. "" when there is none.
+func LatestSession(configDir string) string {
+	var newest time.Time
+	id := ""
+	filepath.WalkDir(filepath.Join(configDir, "projects"), func(path string, d fs.DirEntry, err error) error {
+		if err != nil || d.IsDir() || d.Type()&fs.ModeSymlink != 0 || !strings.HasSuffix(path, ".jsonl") {
+			return nil
+		}
+		// sub-agent transcripts live in a folder below the session's own file
+		if filepath.Dir(filepath.Dir(path)) != filepath.Join(configDir, "projects") {
+			return nil
+		}
+		name := strings.TrimSuffix(d.Name(), ".jsonl")
+		info, ierr := d.Info()
+		if ierr == nil && ValidSessionID(name) && (id == "" || info.ModTime().After(newest)) {
+			newest, id = info.ModTime(), name
+		}
+		return nil
+	})
+	return id
 }

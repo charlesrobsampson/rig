@@ -154,6 +154,15 @@ type Agent struct {
 	ContainerID string            `json:"container_id"`
 	// IdleSince is when the agent last became idle; zero while it is not idle.
 	IdleSince time.Time `json:"idle_since,omitzero"`
+	// LostAt is when rig found the agent gone without anyone stopping it; zero while it
+	// is not lost. A relaunch (or a start) clears it. LostMidTurn says it was working
+	// or blocked at the time; LostReason says what was seen.
+	// LiveState is the last state the agent had that was not "exited": a pane that
+	// dies reads as exited, and what the agent was doing before is what a relaunch needs.
+	LiveState   domain.AgentState `json:"live_state,omitempty"`
+	LostAt      time.Time         `json:"lost_at,omitzero"`
+	LostMidTurn bool              `json:"lost_mid_turn,omitempty"`
+	LostReason  string            `json:"lost_reason,omitempty"`
 	// Cost is what the agent's harness last reported spending. It is absent (nil) when
 	// the harness does not report cost, never a made-up zero.
 	Cost *Cost `json:"cost,omitempty"`

@@ -253,6 +253,9 @@ func (s *Supervisor) apply(statePath, ticket, service string, pane *terminal.Pan
 			return errNoChange
 		}
 		svc.Agent.State = next
+		if next != domain.AgentExited {
+			svc.Agent.LiveState = next
+		}
 		if next == domain.AgentIdle {
 			svc.Agent.IdleSince = s.opts.Clock.Now().UTC()
 		} else {

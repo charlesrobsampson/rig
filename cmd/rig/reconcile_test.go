@@ -153,3 +153,17 @@ func TestAgentsAndStateSurviveADaemonRestart(t *testing.T) {
 		t.Errorf("the agent's pane did not survive: %v", list)
 	}
 }
+
+func TestRestartAgentsSaysThereIsNothingToRelaunch(t *testing.T) {
+	_, d, repo := newEnv(t)
+	newTicket(t, d, "demo", repo)
+	if stdout, stderr, code := rig(t, d, "restart-agents", "--all"); code != 0 || !strings.Contains(stdout, "no lost agents") {
+		t.Errorf("--all: code %d, stdout %q, stderr %q", code, stdout, stderr)
+	}
+	if _, stderr, code := rig(t, d, "restart-agents", "demo"); code == 0 || !strings.Contains(stderr, "no lost agent") {
+		t.Errorf("a ticket without one: code %d, stderr %q", code, stderr)
+	}
+	if _, stderr, code := rig(t, d, "restart-agents"); code == 0 || !strings.Contains(stderr, "--all") {
+		t.Errorf("no ticket: code %d, stderr %q", code, stderr)
+	}
+}

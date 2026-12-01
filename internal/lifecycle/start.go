@@ -116,6 +116,11 @@ type Manager struct {
 	transcriptMu sync.Mutex
 	transcripts  map[string]cachedTranscript
 
+	// relaunchMu guards relaunched: when each service's agent was last relaunched after a
+	// loss, so an agent that is lost again at once is not relaunched in a loop.
+	relaunchMu sync.Mutex
+	relaunched map[string]time.Time
+
 	// bg runs the review rounds an agent's record starts, which outlive the call.
 	bg       sync.WaitGroup
 	bgCtx    context.Context
@@ -129,7 +134,7 @@ func New(o Options) *Manager {
 	if o.Timeline == nil {
 		o.Timeline = timeline.New(o.Clock.Now)
 	}
-	m := &Manager{opts: o, rename: os.Rename, removeFile: os.Remove, reg: registry.New(o.Dir, o.States), locks: map[string]*sync.Mutex{}, starting: map[string]bool{}, pending: map[string]bool{}}
+	m := &Manager{opts: o, rename: os.Rename, removeFile: os.Remove, reg: registry.New(o.Dir, o.States), locks: map[string]*sync.Mutex{}, starting: map[string]bool{}, pending: map[string]bool{}, relaunched: map[string]time.Time{}}
 	m.bgCtx, m.bgCancel = context.WithCancel(context.Background())
 	if o.Docker != nil {
 		min, max := o.Global.Docker.PortRange.Min, o.Global.Docker.PortRange.Max
@@ -212,6 +217,12 @@ func invalid(format string, args ...any) *api.Error {
 // exist are kept as they are, and one left behind by a crash is adopted. If any
 // service fails, the checkouts created by this call are removed and nothing is recorded.
 func (m *Manager) Start(ctx context.Context, p api.TicketStartParams) (api.TicketStartResult, error) {
+	return m.start(ctx, p, nil)
+}
+
+// start is Start; only, when not nil, limits the agents launched to those services,
+// each resuming the session it maps to (see launchAgents).
+func (m *Manager) start(ctx context.Context, p api.TicketStartParams, only map[string]string) (api.TicketStartResult, error) {
 	l, unlock, err := m.begin(p.ID)
 	if err != nil {
 		return api.TicketStartResult{}, err
@@ -319,7 +330,7 @@ func (m *Manager) Start(ctx context.Context, p api.TicketStartParams) (api.Ticke
 		return api.TicketStartResult{}, err
 	}
 	containers := m.startServices(ctx, l, infos, netInfo, proxyEnv)
-	agents, warnings := m.launchAgents(ctx, l, infos, p.Sandbox, netInfo, proxyEnv)
+	agents, warnings := m.launchAgents(ctx, l, infos, p.Sandbox, netInfo, proxyEnv, only)
 
 	res, err := m.reg.Get(p.ID)
 	if err != nil {
