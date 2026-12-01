@@ -43,11 +43,12 @@ func EventsDir(ticketDir, service string) string {
 // the clone reads it through alternates), the ticket's working files, and a directory
 // for hook events, and the agent configuration snapshot (read-only). It joins the ticket's network. No git credentials, no Docker socket,
 // no other branches.
-func (m *Manager) prepareContainerAgent(ctx context.Context, l loaded, svc domain.Service, eff policy.Effective, co api.CheckoutInfo, net *api.NetworkInfo, extraEnv map[string]string) (agentLaunch, error) {
+func (m *Manager) prepareContainerAgent(ctx context.Context, l loaded, svc domain.Service, eff policy.Effective, co api.CheckoutInfo, net *api.NetworkInfo, extraEnv map[string]string, resume string) (agentLaunch, error) {
 	h, req, err := m.agentRequest(l, svc, eff)
 	if err != nil {
 		return agentLaunch{}, err
 	}
+	req.ResumeSession = resume
 
 	base := m.opts.Global.Docker.AgentBase
 	if base == "" {

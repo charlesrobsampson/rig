@@ -670,3 +670,32 @@ func TestAnArchivedDiscardedTicketIsNotWatched(t *testing.T) {
 		t.Errorf("the archive's agent was updated to %s", got)
 	}
 }
+
+func (f *fixture) endedByHook(ticket, service string) bool {
+	f.t.Helper()
+	st, err := f.states.Load(filepath.Join(f.dir, ticket, "state.json"))
+	if err != nil {
+		f.t.Fatal(err)
+	}
+	return st.Services[service].Agent.EndedByHook
+}
+
+func TestAnExitTheAgentReportedIsToldApartFromAPaneThatJustWentAway(t *testing.T) {
+	f := newFixture(t)
+	pane := f.launch("demo", "api")
+	f.mustReport("demo", "api", "working")
+	f.term.Vanish(pane) // a pane that dies on its own reads as exited ...
+	f.poll()
+	if f.agentState("demo", "api") != domain.AgentExited || f.endedByHook("demo", "api") {
+		t.Fatalf("a pane that went away: state %s, ended by hook %v; want exited, not by hook", f.agentState("demo", "api"), f.endedByHook("demo", "api"))
+	}
+
+	other := f.launch("demo", "web") // ... an agent that said it exited is marked so
+	f.mustReport("demo", "web", "working")
+	f.mustReport("demo", "web", "exited")
+	f.term.Vanish(other)
+	f.poll()
+	if !f.endedByHook("demo", "web") {
+		t.Errorf("the SessionEnd hook's exit was not kept")
+	}
+}

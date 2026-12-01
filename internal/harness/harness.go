@@ -43,6 +43,10 @@ type Request struct {
 	// TestOf names the service this agent tests: it gets a tester's prompt, headed by
 	// TestBrief (the brief file's text) or rig's default brief when that is empty.
 	TestOf, TestBrief string
+	// ResumeSession, when set, makes the agent resume that session (a relaunch after
+	// its terminal was lost) instead of starting with the prompt: the conversation
+	// already holds the instructions. The caller types what it wants said afterwards.
+	ResumeSession string
 	// Reviewed says a reviewer checks this agent's work, which changes how it finishes.
 	Reviewed bool
 }

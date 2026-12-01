@@ -289,8 +289,9 @@ func (a *app) runDaemon(cmd *cobra.Command, _ []string) error {
 	daemon.RegisterLifecycleHandlers(srv, lc)
 	daemon.RegisterTimelineHandler(srv, g.TicketsDir())
 	summaries.SetInputs(summaryInputs{lc: lc, reg: reg})
-	reconciler = reconcile.New(reconcile.Options{Dir: g.TicketsDir(), States: states, Docker: dk, Backend: backend, Bus: bus, Clock: clk, Logger: logger, Busy: lc.Busy})
+	reconciler = reconcile.New(reconcile.Options{Dir: g.TicketsDir(), States: states, Docker: dk, Backend: backend, Bus: bus, Clock: clk, Logger: logger, Busy: lc.Busy, OnLost: lc.AgentsLost})
 	daemon.RegisterReconcileHandler(srv, reconciler)
+	daemon.RegisterRestartHandler(srv, lc, reconciler)
 	daemon.RegisterAgentHandlers(srv, sup)
 	daemon.RegisterMessageHandler(srv, injector)
 

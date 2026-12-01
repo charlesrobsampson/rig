@@ -306,3 +306,18 @@ func TestTheGitHubUserFollowsServiceThenTicketThenGlobal(t *testing.T) {
 		t.Errorf("none anywhere = %q", got)
 	}
 }
+
+func TestResolveRestartAgentsDefaultsToAskAndTheClosestLevelWins(t *testing.T) {
+	g := baseGlobal()
+	if got := resolve(g, domain.Ticket{}, domain.Service{}, policy.Flags{}).RestartAgents; got != domain.RestartAsk {
+		t.Errorf("default = %q, want ask", got)
+	}
+	g.Defaults.Policy.RestartAgents = domain.RestartAuto
+	tk := domain.Ticket{Policy: domain.Policy{RestartAgents: domain.RestartOff}}
+	if got := resolve(g, tk, domain.Service{}, policy.Flags{}).RestartAgents; got != domain.RestartOff {
+		t.Errorf("ticket level = %q, want off", got)
+	}
+	if got := resolve(g, domain.Ticket{}, domain.Service{}, policy.Flags{}).RestartAgents; got != domain.RestartAuto {
+		t.Errorf("global level = %q, want auto", got)
+	}
+}

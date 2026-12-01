@@ -122,6 +122,8 @@ type Egress struct {
 type Policy struct {
 	Gates []Gate     `json:"gates" yaml:"gates"`
 	Push  PushPolicy `json:"push" yaml:"push,omitempty"`
+	// RestartAgents is what happens to lost agents: off, ask (the default) or auto.
+	RestartAgents RestartAgents `json:"restart_agents,omitempty" yaml:"restart_agents,omitempty"`
 }
 
 type PushPolicy struct {

@@ -11,6 +11,7 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -33,6 +34,7 @@ const (
 	DependencyContainerMissing = "dependency_container_missing"
 	AgentContainerMissing      = "agent_container_missing"
 	AgentPaneMissing           = "agent_pane_missing"
+	AgentLost                  = "agent_lost"
 	NetworkMissing             = "network_missing"
 	AgentPidsHigh              = "agent_pids_high"
 	OrphanContainer            = "orphan_container"
@@ -50,6 +52,10 @@ type Options struct {
 	// Busy says a ticket has an operation under way (a start or stop): it is left alone,
 	// because what exists is not yet, or no longer, what state.json says.
 	Busy func(ticket string) bool
+	// OnLost is told of agents newly found lost in a ticket that is in use: what the
+	// owner does about them (records them, relaunches them) is its business. It returns
+	// the services it relaunched, which are no longer drift. Nil: losses are only drift.
+	OnLost func(ctx context.Context, ticket string, losses []api.AgentLoss) (relaunched []string)
 	// Interval is how often Run repeats the check in the background (default 1 minute).
 	Interval time.Duration
 }
@@ -199,6 +205,8 @@ func (r *Reconciler) Reconcile(ctx context.Context, fix bool) (api.ReconcileResu
 		add := func(service, kind, detail string, fixable bool) {
 			res.Drift = append(res.Drift, api.DriftItem{Ticket: id, Service: service, Kind: kind, Detail: detail, Fixable: fixable})
 		}
+		var newLosses []api.AgentLoss
+		var pendingLost []string // lost earlier, not yet relaunched
 		for _, svc := range f.ticket.Services {
 			ss := f.state.Services[svc.Name]
 			live := ss.Status == domain.ServiceProvisioned || ss.Status == domain.ServiceRunning || ss.Status == domain.ServiceError
@@ -210,6 +218,14 @@ func (r *Reconciler) Reconcile(ctx context.Context, fix bool) (api.ReconcileResu
 			if dockerOK && ss.Status == domain.ServiceRunning && ss.ContainerID != "" {
 				if problem := containerProblem(findContainer, ss.ContainerID); problem != "" {
 					add(svc.Name, ServiceContainerMissing, "the service's container "+problem, false)
+				}
+			}
+			// an agent that reported its own exit was not lost, whatever became of its pane
+			if live && f.state.Phase != domain.PhaseDone && ss.Agent.PaneID != "" && !ss.Agent.EndedByHook {
+				if !ss.Agent.LostAt.IsZero() {
+					pendingLost = append(pendingLost, svc.Name)
+				} else if reason := lostReason(ss, dockerOK, findContainer, panes); reason != "" {
+					newLosses = append(newLosses, api.AgentLoss{Service: svc.Name, Reason: reason, MidTurn: wasWorking(ss.Agent)})
 				}
 			}
 			if dockerOK && ss.Agent.ContainerID != "" {
@@ -239,6 +255,38 @@ func (r *Reconciler) Reconcile(ctx context.Context, fix bool) (api.ReconcileResu
 					add(svc.Name, AgentPaneMissing, fmt.Sprintf("the agent's terminal pane %s has ended", ss.Agent.PaneID), false)
 				}
 			}
+		}
+		lostNow := map[string]string{}
+		for _, name := range pendingLost {
+			lostNow[name] = f.state.Services[name].Agent.LostReason
+		}
+		// OnLost runs with the pass's lock held on purpose: a relaunch changes the containers
+		// and panes a concurrent pass compares, so passes wait for it (readers of Drift do not).
+		if len(newLosses) > 0 && r.o.OnLost != nil {
+			gone := map[string]bool{}
+			for _, s := range r.o.OnLost(ctx, id, newLosses) {
+				gone[s] = true
+			}
+			newLosses = slices.DeleteFunc(newLosses, func(l api.AgentLoss) bool { return gone[l.Service] })
+			// a relaunched agent has a container and a pane again: what was found missing is closed
+			res.Drift = slices.DeleteFunc(res.Drift, func(d api.DriftItem) bool {
+				return d.Ticket == id && gone[d.Service] && (d.Kind == AgentContainerMissing || d.Kind == AgentPaneMissing)
+			})
+		}
+		for _, l := range newLosses {
+			lostNow[l.Service] = l.Reason
+		}
+		if len(lostNow) > 0 {
+			names := make([]string, 0, len(lostNow))
+			for name := range lostNow {
+				names = append(names, name)
+			}
+			sort.Strings(names)
+			detail := fmt.Sprintf("the agent of %s was lost (%s); run `rig restart-agents %s` to relaunch it", strings.Join(names, ", "), lostNow[names[0]], id)
+			if len(names) > 1 {
+				detail = fmt.Sprintf("the agents of %s were lost; run `rig restart-agents %s` to relaunch them", strings.Join(names, ", "), id)
+			}
+			add("", AgentLost, detail, false)
 		}
 		if dockerOK {
 			for name, ds := range f.state.Dependencies {
@@ -453,4 +501,35 @@ func (r *Reconciler) remember(res api.ReconcileResult) {
 			r.o.Logger.Warn("reconcile: cannot publish", "err", err)
 		}
 	}
+}
+
+// lostReason says why an agent that was running is gone, or "" if it is not. A container
+// agent is lost when its container is not running; a host agent when its terminal no
+// longer has its pane. A pane that merely ended while its container runs is a person
+// quitting the agent, not a loss.
+func lostReason(ss state.ServiceState, dockerOK bool, find func(string) (docker.ContainerInfo, bool), panes map[string]terminal.Pane) string {
+	if ss.Agent.ContainerID != "" {
+		if !dockerOK {
+			return ""
+		}
+		if problem := containerProblem(find, ss.Agent.ContainerID); problem != "" {
+			return "the agent's container " + problem
+		}
+		return ""
+	}
+	if panes != nil {
+		if _, ok := panes[ss.Agent.PaneID]; !ok {
+			return fmt.Sprintf("the agent's terminal pane %s is gone", ss.Agent.PaneID)
+		}
+	}
+	return ""
+}
+
+// wasWorking says the agent was in the middle of a turn when it was last seen alive.
+func wasWorking(a state.Agent) bool {
+	s := a.State
+	if s == domain.AgentExited {
+		s = a.LiveState
+	}
+	return s == domain.AgentWorking || s == domain.AgentBlocked
 }
