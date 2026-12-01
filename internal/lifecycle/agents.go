@@ -23,13 +23,20 @@ import (
 // without Docker it is not started on the host instead, since that would quietly drop
 // the isolation the sandbox promises. A host-sandbox service's agent runs on the host,
 // which start warns about.
-func (m *Manager) launchAgents(ctx context.Context, l loaded, checkouts []api.CheckoutInfo, sandbox domain.Sandbox, net *api.NetworkInfo, extraEnv map[string]string) (agents []api.AgentInfo, warnings []string) {
+//
+// With only set (a relaunch of lost agents) just the services in it are launched, each
+// resuming the session it maps to; "" means no session is known, so it starts fresh.
+func (m *Manager) launchAgents(ctx context.Context, l loaded, checkouts []api.CheckoutInfo, sandbox domain.Sandbox, net *api.NetworkInfo, extraEnv map[string]string, only map[string]string) (agents []api.AgentInfo, warnings []string) {
 	if m.opts.Backend == nil {
 		return nil, nil
 	}
 	var out []api.AgentInfo
 	ready := false
 	for i, svc := range l.ticket.Services {
+		resume, targeted := only[svc.Name]
+		if only != nil && !targeted {
+			continue
+		}
 		info := api.AgentInfo{Service: svc.Name}
 		eff := policy.Resolve(m.opts.Global, l.ticket, svc, policy.Flags{Sandbox: sandbox})
 		if eff.Sandbox != domain.SandboxHost && (m.opts.Docker == nil || net == nil) {
@@ -62,12 +69,12 @@ func (m *Manager) launchAgents(ctx context.Context, l loaded, checkouts []api.Ch
 		var al agentLaunch
 		var err error
 		if eff.Sandbox == domain.SandboxHost {
-			al, err = m.prepareHostAgent(l, svc, eff, checkouts[i].Path)
+			al, err = m.prepareHostAgent(l, svc, eff, checkouts[i].Path, resume)
 			if err == nil {
 				warnings = append(warnings, fmt.Sprintf("service %s: its agent runs directly on this machine (sandbox: host), with your user's access to everything you can reach; use the default container sandbox to isolate it", svc.Name))
 			}
 		} else {
-			al, err = m.prepareContainerAgent(ctx, l, svc, eff, checkouts[i], net, extraEnv)
+			al, err = m.prepareContainerAgent(ctx, l, svc, eff, checkouts[i], net, extraEnv, resume)
 		}
 		if err != nil {
 			info.Error = err.Error()
@@ -139,11 +146,12 @@ func (m *Manager) agentRequest(l loaded, svc domain.Service, eff policy.Effectiv
 	return h, req, nil
 }
 
-func (m *Manager) prepareHostAgent(l loaded, svc domain.Service, eff policy.Effective, dir string) (agentLaunch, error) {
+func (m *Manager) prepareHostAgent(l loaded, svc domain.Service, eff policy.Effective, dir, resume string) (agentLaunch, error) {
 	h, req, err := m.agentRequest(l, svc, eff)
 	if err != nil {
 		return agentLaunch{}, err
 	}
+	req.ResumeSession = resume
 	req.Dir, req.HookCommand = dir, shellQuote(m.rigBinary())+" agent-event"
 	req.CostCommand = shellQuote(m.rigBinary()) + " agent-event cost"
 	// With a credential profile the agent gets its own configuration, trusted ahead;

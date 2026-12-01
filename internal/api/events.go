@@ -21,6 +21,7 @@ const (
 	EventGateApproved      EventType = "gate.approved"
 	EventAgentState        EventType = "agent.state"
 	EventAgentCost         EventType = "agent.cost"
+	EventAgentLost         EventType = "agent.lost"
 	EventAgentRecord       EventType = "agent.record"
 	EventContractPending   EventType = "contract.pending"
 	EventContractViolation EventType = "contract.violation"

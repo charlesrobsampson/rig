@@ -473,6 +473,44 @@ type AgentEventParams struct {
 	CostUSD *float64 `json:"cost_usd,omitempty"`
 }
 
+// AgentLoss is one agent the reconciler found gone: its container exited or its
+// terminal pane went away, and nobody stopped the ticket.
+type AgentLoss struct {
+	Service string `json:"service"`
+	Reason  string `json:"reason"`
+	// MidTurn: the agent was working or blocked when it was lost.
+	MidTurn bool `json:"mid_turn,omitempty"`
+}
+
+// AgentRestartParams relaunches lost agents: those of Ticket, or of every ticket that
+// has some when All is set. Service limits it to one service.
+type AgentRestartParams struct {
+	Ticket  string `json:"ticket,omitempty"`
+	Service string `json:"service,omitempty"`
+	All     bool   `json:"all,omitempty"`
+}
+
+// AgentRestartResult says, per relaunched agent, how it went.
+type AgentRestartResult struct {
+	Agents []AgentRestarted `json:"agents"`
+}
+
+type AgentRestarted struct {
+	Ticket  string `json:"ticket"`
+	Service string `json:"service"`
+	// Resumed: the session was resumed (false: started fresh, no session id was known).
+	Resumed bool   `json:"resumed,omitempty"`
+	Error   string `json:"error,omitempty"`
+}
+
+// AgentLostData is the data of an agent.lost event and journal record.
+type AgentLostData struct {
+	Reason  string `json:"reason"`
+	MidTurn bool   `json:"mid_turn,omitempty"`
+	// Action is what rig did: "relaunched", "asked" (waiting for rig restart-agents) or "none" (off).
+	Action string `json:"action"`
+}
+
 // AgentRecordParams is a record a host agent adds to its ticket's journal
 // (docs/formats.md §14). The daemon stamps the ticket, service, time and source itself.
 type AgentRecordParams struct {

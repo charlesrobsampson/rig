@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/charlesrobsampson/rig/internal/config"
 	"github.com/charlesrobsampson/rig/internal/domain"
@@ -563,5 +564,41 @@ func TestTheReviewerChecksPRMd(t *testing.T) {
 		if !strings.Contains(prompt, want) {
 			t.Errorf("reviewer prompt lacks %q:\n%s", want, prompt)
 		}
+	}
+}
+
+const resumeID = "0b6f5a4e-1c2d-4e3f-8a9b-0c1d2e3f4a5b"
+
+func TestAResumedLaunchPassesTheSessionAndNoPrompt(t *testing.T) {
+	dir := ticketDir(t, artifacts)
+	l := launch(t, harness.Request{Ticket: ticket("api"), Service: "api", Phase: domain.PhaseImplement, TicketDir: dir, Dir: "/work/api", ResumeSession: resumeID})
+	cmd := strings.Join(l.Command, " ")
+	if !strings.Contains(cmd, "--resume "+resumeID) || strings.Contains(cmd, "You are the agent") || slices.Contains(l.Command, "--") {
+		t.Errorf("command = %s", cmd)
+	}
+	h, _ := harness.Get("claude-code")
+	if _, err := h.Command(harness.Request{Ticket: ticket("api"), Service: "api", Phase: domain.PhaseImplement, TicketDir: dir, Dir: "/work/api", ResumeSession: "--dangerously-skip-permissions"}); err == nil {
+		t.Error("an id that is not a session id was accepted")
+	}
+}
+
+func TestLatestSessionIsTheNewestTranscriptOfASession(t *testing.T) {
+	cfg := t.TempDir()
+	proj := filepath.Join(cfg, "projects", "-work")
+	os.MkdirAll(filepath.Join(proj, "11111111-1111-4111-8111-111111111111", "subagents"), 0o700)
+	older := filepath.Join(proj, "11111111-1111-4111-8111-111111111111.jsonl")
+	newer := filepath.Join(proj, resumeID+".jsonl")
+	sub := filepath.Join(proj, "11111111-1111-4111-8111-111111111111", "subagents", "agent-1.jsonl")
+	for _, p := range []string{older, newer, sub} {
+		os.WriteFile(p, []byte("{}\n"), 0o600)
+	}
+	os.Chtimes(older, time.Unix(1000, 0), time.Unix(1000, 0))
+	os.Chtimes(newer, time.Unix(2000, 0), time.Unix(2000, 0))
+	os.Chtimes(sub, time.Unix(3000, 0), time.Unix(3000, 0)) // a subagent file is never a session
+	if got := harness.LatestSession(cfg); got != resumeID {
+		t.Errorf("LatestSession = %q, want %q", got, resumeID)
+	}
+	if got := harness.LatestSession(t.TempDir()); got != "" {
+		t.Errorf("no transcripts: %q", got)
 	}
 }

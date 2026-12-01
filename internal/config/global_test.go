@@ -115,6 +115,7 @@ func TestLoadGlobalRejectsBadConfigFiles(t *testing.T) {
 	}{
 		{"unknown key", `{"defaults":{"harnes":"x"}}`, []string{"harnes"}},
 		{"unknown top-level key", `{"bogus":1}`, []string{"bogus"}},
+		{"bad restart_agents", `{"defaults":{"policy":{"restart_agents":"always"}}}`, []string{"restart_agents", "always"}},
 		{"bad sandbox", `{"defaults":{"sandbox":"vm"}}`, []string{"sandbox", "vm"}},
 		{"bad terminal backend", `{"defaults":{"terminal_backend":"zellij"}}`, []string{"terminal_backend", "zellij", "herdr", "tmux"}},
 		{"empty harness", `{"defaults":{"harness":""}}`, []string{"harness"}},
@@ -424,5 +425,12 @@ func TestCloseoutDefaultsAreThirtyDaysAYearAndTenGigabytes(t *testing.T) {
 	got, err = load(t, `{"closeout":{"transcripts_raw_days":7,"build_cache_keep_gb":2}}`, env{})
 	if err != nil || got.Closeout.TranscriptsRawDays != 7 || got.Closeout.TranscriptsKeepDays != 365 || got.Closeout.BuildCacheKeepGB != 2 {
 		t.Errorf("closeout = %+v, %v; want only the given settings changed", got.Closeout, err)
+	}
+}
+
+func TestLoadGlobalReadsRestartAgents(t *testing.T) {
+	got, err := load(t, `{"defaults":{"policy":{"restart_agents":"auto"}}}`, env{})
+	if err != nil || got.Defaults.Policy.RestartAgents != domain.RestartAuto {
+		t.Errorf("restart_agents = %q, %v", got.Defaults.Policy.RestartAgents, err)
 	}
 }

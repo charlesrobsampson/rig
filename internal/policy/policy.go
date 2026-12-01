@@ -35,6 +35,8 @@ type Effective struct {
 	Auth string
 	// AgentConfig lists the agent configuration templates, in order; empty means none.
 	AgentConfig []string
+	// RestartAgents is what a lost agent gets: off, ask (default) or auto.
+	RestartAgents domain.RestartAgents
 	// Model is the service's agent model; empty means the harness's default.
 	Model string
 }
@@ -53,6 +55,7 @@ func Resolve(g config.Global, t domain.Ticket, s domain.Service, f Flags) Effect
 		Auth:            first(s.Auth, t.Auth, g.Auth.Default),
 		AgentConfig:     firstList(s.AgentConfig, t.AgentConfig, d.AgentConfig),
 		Model:           s.Model,
+		RestartAgents:   first(s.Policy.RestartAgents, t.Policy.RestartAgents, d.Policy.RestartAgents, domain.RestartAsk),
 	}
 }
 

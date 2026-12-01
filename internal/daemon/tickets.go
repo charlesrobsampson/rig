@@ -288,3 +288,19 @@ func registerStop(s *Server, m *lifecycle.Manager) {
 		return m.Stop(ctx, p)
 	})
 }
+
+// RegisterRestartHandler serves agent.restart: relaunch lost agents. It looks first
+// (a reconcile pass), so an agent lost a moment ago is found without waiting for the
+// next pass.
+func RegisterRestartHandler(s *Server, m *lifecycle.Manager, r *reconcile.Reconciler) {
+	s.Handle(api.MethodAgentRestart, func(ctx context.Context, params json.RawMessage) (any, error) {
+		var p api.AgentRestartParams
+		if err := json.Unmarshal(params, &p); err != nil {
+			return nil, &api.Error{Code: api.CodeInvalid, Message: "agent.restart needs params like {\"ticket\": \"ticket-1\"} or {\"all\": true}"}
+		}
+		if _, err := r.Reconcile(ctx, false); err != nil {
+			return nil, err
+		}
+		return m.RestartAgents(ctx, p)
+	})
+}

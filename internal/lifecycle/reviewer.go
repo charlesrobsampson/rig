@@ -885,7 +885,7 @@ func (m *Manager) ensureReviewer(ctx context.Context, l loaded, reviewer domain.
 	if err != nil {
 		return err
 	}
-	al, err := m.prepareContainerAgent(ctx, l, reviewer, eff, api.CheckoutInfo{Service: reviewer.Name, Kind: domain.CheckoutClone, Path: dir}, net, proxyEnv)
+	al, err := m.prepareContainerAgent(ctx, l, reviewer, eff, api.CheckoutInfo{Service: reviewer.Name, Kind: domain.CheckoutClone, Path: dir}, net, proxyEnv, "")
 	if err != nil {
 		return err
 	}

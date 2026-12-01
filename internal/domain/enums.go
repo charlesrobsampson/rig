@@ -95,6 +95,26 @@ func (s *PushStatus) UnmarshalText(b []byte) error {
 	return unmarshalEnum("push status", pushStatuses, b, s)
 }
 
+// RestartAgents says what rig does with agents that were lost (their container exited
+// or their terminal went away) while their ticket was in use.
+type RestartAgents string
+
+const (
+	RestartOff  RestartAgents = "off"
+	RestartAsk  RestartAgents = "ask"
+	RestartAuto RestartAgents = "auto"
+)
+
+var restartAgentsModes = []RestartAgents{RestartOff, RestartAsk, RestartAuto}
+
+func (m RestartAgents) Valid() bool { return slices.Contains(restartAgentsModes, m) }
+func (m RestartAgents) MarshalText() ([]byte, error) {
+	return marshalEnum("restart_agents mode", m, m.Valid())
+}
+func (m *RestartAgents) UnmarshalText(b []byte) error {
+	return unmarshalEnum("restart_agents mode", restartAgentsModes, b, m)
+}
+
 type PushMode string
 
 const (
