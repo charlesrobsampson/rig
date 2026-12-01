@@ -222,7 +222,7 @@ func TestAgentStatusBecomesTheHeuristic(t *testing.T) {
 
 func TestAttachFocusesAndReturnsTheSessionCommand(t *testing.T) {
 	fake := startFakeHerdr(t)
-	b := herdr.New(herdr.Options{Session: "rig", Binary: "herdr", Socket: fake.path})
+	b := herdr.New(herdr.Options{Session: "rig", Binary: "herdr", Socket: fake.path, ScriptDir: t.TempDir()})
 	id := mustSpawn(t, b, spec(t, "demo", "api", "cat"))
 	cmd, err := b.Attach(ctx, id)
 	if err != nil || !reflect.DeepEqual(cmd, []string{"herdr", "session", "attach", "rig"}) {
@@ -347,7 +347,7 @@ func waitForFile(t *testing.T, path string) {
 func TestReadyStartsTheServerOnceAndFindsItsSocket(t *testing.T) {
 	socket := shortSocketPath(t)
 	binary, log := fakeExecutable(t, socket)
-	b := herdr.New(herdr.Options{Session: "rig", Binary: binary, StartTimeout: 5 * time.Second, PollInterval: 10 * time.Millisecond})
+	b := herdr.New(herdr.Options{Session: "rig", Binary: binary, StartTimeout: 5 * time.Second, PollInterval: 10 * time.Millisecond, ScriptDir: t.TempDir()})
 
 	done := make(chan error, 1)
 	go func() { done <- b.Ready(ctx) }()
