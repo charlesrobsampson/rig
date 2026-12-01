@@ -154,3 +154,21 @@ func TestAHostAgentWhoseTerminalPaneWentAwayIsLost(t *testing.T) {
 		t.Errorf("calls = %+v, want one loss because of the pane", w.calls)
 	}
 }
+
+func TestAHostAgentThatReportedItsOwnExitIsNotLost(t *testing.T) {
+	f := newFixture(t)
+	w := &lostWatcher{}
+	f.watching(w)
+	r := f.runningTicket("demo")
+	f.states.Update(filepath.Join(f.dir, "demo", "state.json"), func(s *state.State) error {
+		ss := s.Services["api"]
+		ss.Agent.ContainerID, ss.Agent.State, ss.Agent.EndedByHook = "", domain.AgentExited, true // /exit, then the pane was dropped
+		s.Services["api"] = ss
+		return nil
+	})
+	f.term.Vanish(r.pane)
+	res := f.run(false)
+	if len(w.calls) != 0 || has(res, reconcile.AgentLost) {
+		t.Errorf("calls %v, drift %s; a person's /exit is not a loss", w.calls, kinds(res))
+	}
+}

@@ -233,6 +233,21 @@ func (m *Manager) start(ctx context.Context, p api.TicketStartParams, only map[s
 		return api.TicketStartResult{}, &api.Error{Code: api.CodeConflict, Message: fmt.Sprintf("ticket %q is done", p.ID)}
 	}
 
+	if only != nil {
+		// A relaunch was decided before this lock was taken: a stop or a finish since
+		// then wins, and only the agents still lost on a live service are launched.
+		for name := range only {
+			ss := l.state.Services[name]
+			live := ss.Status == domain.ServiceProvisioned || ss.Status == domain.ServiceRunning || ss.Status == domain.ServiceError
+			if !live || ss.Agent.LostAt.IsZero() || ss.Agent.PaneID == "" {
+				delete(only, name)
+			}
+		}
+		if len(only) == 0 {
+			return api.TicketStartResult{}, nil
+		}
+	}
+
 	if p.DryRun {
 		launches, err := m.previewLaunches(t, st, ticketDir, p.Sandbox)
 		if err != nil {

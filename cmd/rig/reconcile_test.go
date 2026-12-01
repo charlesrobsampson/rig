@@ -167,3 +167,27 @@ func TestRestartAgentsSaysThereIsNothingToRelaunch(t *testing.T) {
 		t.Errorf("no ticket: code %d, stderr %q", code, stderr)
 	}
 }
+
+func TestRestartAgentsFindsAndRelaunchesALostHostAgent(t *testing.T) {
+	_, d, repo, term, _ := newEnvFull(t)
+	newTicket(t, d, "demo", repo)
+	if _, stderr, code := rig(t, d, "start", "demo", "--sandbox", "host"); code != 0 {
+		t.Fatalf("start: %s", stderr)
+	}
+	spawned := term.Spawned()
+	if len(spawned) != 1 {
+		t.Fatalf("%d agents spawned by start", len(spawned))
+	}
+	list, _ := term.List(context.Background())
+	for _, p := range list {
+		term.Vanish(p.ID) // the terminal was lost
+	}
+	// no pass has run yet: the command looks first, then relaunches
+	stdout, stderr, code := rig(t, d, "restart-agents", "demo")
+	if code != 0 || !strings.Contains(stdout, "demo/svc1: relaunched") {
+		t.Fatalf("code %d, stdout %q, stderr %q", code, stdout, stderr)
+	}
+	if len(term.Spawned()) != 2 {
+		t.Errorf("%d agents spawned, want the lost one launched again", len(term.Spawned()))
+	}
+}

@@ -11,6 +11,7 @@ import (
 	"github.com/charlesrobsampson/rig/internal/api"
 	"github.com/charlesrobsampson/rig/internal/domain"
 	"github.com/charlesrobsampson/rig/internal/lifecycle"
+	"github.com/charlesrobsampson/rig/internal/reconcile"
 	"github.com/charlesrobsampson/rig/internal/state"
 	"github.com/charlesrobsampson/rig/internal/terminal"
 	"github.com/charlesrobsampson/rig/internal/testkit"
@@ -256,5 +257,56 @@ func TestASecondLossWithinAMinuteIsNotRelaunchedInALoop(t *testing.T) {
 	lf.clock.Advance(2 * time.Minute)
 	if got := lf.lost(false); len(got) != 1 {
 		t.Errorf("a loss after the guard is relaunched: got %v", got)
+	}
+}
+
+func TestAStopBetweenTheDecisionAndTheLaunchWins(t *testing.T) {
+	t.Parallel()
+	lf := newLostFixture(t, domain.RestartAsk, true)
+	lf.dockerRestarts()
+	lf.lost(false) // recorded, waiting; a relaunch is decided now ...
+	lf.mustStop("demo", false, false)
+	before := len(lf.term.Spawned())
+	// ... but the stop got in before its launch took the ticket's lock
+	if err := lf.lc.StartOnly(ctx, "demo", map[string]string{"svc1": sessionUUID}); err != nil {
+		t.Fatal(err)
+	}
+	if len(lf.term.Spawned()) != before || lf.state("demo").Services["svc1"].Status != domain.ServiceStopped {
+		t.Errorf("a stopped ticket was started again: %d spawns, status %s", len(lf.term.Spawned()), lf.state("demo").Services["svc1"].Status)
+	}
+}
+
+func TestDetectionAndRelaunchWorkTogetherThroughTheReconciler(t *testing.T) {
+	t.Parallel()
+	lf := newLostFixture(t, domain.RestartAuto, true)
+	rec := reconcile.New(reconcile.Options{Dir: lf.fixture.dir, States: lf.states, Docker: lf.dk, Backend: lf.term, Clock: lf.clock, Busy: lf.lc.Busy, OnLost: lf.lc.AgentsLost})
+	lf.states.Update(filepath.Join(lf.dir, "state.json"), func(s *state.State) error {
+		ss := s.Services["svc1"]
+		ss.Agent.State = domain.AgentWorking
+		s.Services["svc1"] = ss
+		return nil
+	})
+	before := len(lf.term.Spawned())
+	lf.dockerRestarts()
+
+	res, err := rec.Reconcile(ctx, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(lf.term.Spawned()) != before+1 {
+		t.Fatalf("%d spawns, want %d: the lost agent was not relaunched", len(lf.term.Spawned()), before+1)
+	}
+	said := lf.said()
+	if len(said) != 1 || !strings.Contains(said[0], "uncommitted") {
+		t.Errorf("typed %q, want the one line with the mid-turn warning", said)
+	}
+	for _, d := range res.Drift {
+		if strings.HasPrefix(d.Kind, "agent_") {
+			t.Errorf("drift %s remains after the relaunch: %s", d.Kind, d.Detail)
+		}
+	}
+	// a later pass finds nothing wrong
+	if again, _ := rec.Reconcile(ctx, false); len(again.Drift) != 0 || len(lf.term.Spawned()) != before+1 {
+		t.Errorf("second pass: drift %v, spawns %d", again.Drift, len(lf.term.Spawned()))
 	}
 }

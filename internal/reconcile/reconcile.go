@@ -220,7 +220,8 @@ func (r *Reconciler) Reconcile(ctx context.Context, fix bool) (api.ReconcileResu
 					add(svc.Name, ServiceContainerMissing, "the service's container "+problem, false)
 				}
 			}
-			if live && f.state.Phase != domain.PhaseDone && ss.Agent.PaneID != "" {
+			// an agent that reported its own exit was not lost, whatever became of its pane
+			if live && f.state.Phase != domain.PhaseDone && ss.Agent.PaneID != "" && !ss.Agent.EndedByHook {
 				if !ss.Agent.LostAt.IsZero() {
 					pendingLost = append(pendingLost, svc.Name)
 				} else if reason := lostReason(ss, dockerOK, findContainer, panes); reason != "" {
@@ -259,6 +260,8 @@ func (r *Reconciler) Reconcile(ctx context.Context, fix bool) (api.ReconcileResu
 		for _, name := range pendingLost {
 			lostNow[name] = f.state.Services[name].Agent.LostReason
 		}
+		// OnLost runs with the pass's lock held on purpose: a relaunch changes the containers
+		// and panes a concurrent pass compares, so passes wait for it (readers of Drift do not).
 		if len(newLosses) > 0 && r.o.OnLost != nil {
 			gone := map[string]bool{}
 			for _, s := range r.o.OnLost(ctx, id, newLosses) {

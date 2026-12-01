@@ -159,10 +159,14 @@ type Agent struct {
 	// or blocked at the time; LostReason says what was seen.
 	// LiveState is the last state the agent had that was not "exited": a pane that
 	// dies reads as exited, and what the agent was doing before is what a relaunch needs.
-	LiveState   domain.AgentState `json:"live_state,omitempty"`
-	LostAt      time.Time         `json:"lost_at,omitzero"`
-	LostMidTurn bool              `json:"lost_mid_turn,omitempty"`
-	LostReason  string            `json:"lost_reason,omitempty"`
+	LiveState domain.AgentState `json:"live_state,omitempty"`
+	// EndedByHook says the agent itself reported that it exited (the harness's session-end
+	// hook), as opposed to its pane or container simply going away: an agent that ended
+	// by itself is not lost.
+	EndedByHook bool      `json:"ended_by_hook,omitempty"`
+	LostAt      time.Time `json:"lost_at,omitzero"`
+	LostMidTurn bool      `json:"lost_mid_turn,omitempty"`
+	LostReason  string    `json:"lost_reason,omitempty"`
 	// Cost is what the agent's harness last reported spending. It is absent (nil) when
 	// the harness does not report cost, never a made-up zero.
 	Cost *Cost `json:"cost,omitempty"`
