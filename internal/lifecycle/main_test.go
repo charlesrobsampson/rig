@@ -11,5 +11,5 @@ import (
 // (t.Setenv cannot be used with t.Parallel).
 func TestMain(m *testing.M) {
 	testkit.PinGitEnv()
-	os.Exit(m.Run())
+	os.Exit(testkit.RunMain(m))
 }
