@@ -270,6 +270,7 @@ func (a *app) runDaemon(cmd *cobra.Command, _ []string) error {
 	lc = lifecycle.New(lifecycle.Options{
 		Dir: g.TicketsDir(), States: states, Global: g, Bus: bus, Clock: clk, Timeline: tl, Vessel: a.ownVessel(),
 		Backend: backend, BackendName: g.Defaults.TerminalBackend, RigBinary: rigBinary, AgentEnv: agentEnv, Docker: dk, Secrets: secretValues(g, a.deps.keychain), GH: a.deps.gh,
+		MachineSpend:       func() (float64, error) { return machineMonthSpend(g, a.now()) },
 		OnContractResolved: notifier.Resolved,
 		OnPhaseChanged:     phaseNotifier.PhaseChanged,
 		Deliver:            phaseNotifier.Deliver,

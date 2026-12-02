@@ -595,3 +595,82 @@ func TestAVesselWithOnlyADiscardedTicketHasNoTickets(t *testing.T) {
 		t.Fatal("a real ticket was not counted")
 	}
 }
+
+// setSea rewrites a vessel's config to carry a sea label.
+func setSea(t *testing.T, cfg, sea string) {
+	t.Helper()
+	data, _ := os.ReadFile(cfg)
+	var m map[string]any
+	if err := json.Unmarshal(data, &m); err != nil {
+		t.Fatal(err)
+	}
+	m["sea"] = sea
+	out, _ := json.Marshal(m)
+	if err := os.WriteFile(cfg, out, 0o600); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestFleetSeaFiltersAndShowsTheLabel(t *testing.T) {
+	work, home := twoVessels(t)
+	setSea(t, work, "north")
+	setSea(t, home, "south")
+
+	stdout, stderr, code := rig(t, deps{}, "fleet", "--sea", "north")
+	if code != 0 || !strings.Contains(stdout, "SEA") || !strings.Contains(stdout, "work") || strings.Contains(stdout, "\nhome") || strings.Contains(stdout, "south") {
+		t.Fatalf("code %d\n%s%s", code, stdout, stderr)
+	}
+	stdout, _, _ = rig(t, deps{}, "--json", "fleet", "--sea", "south")
+	var got []struct{ Name, Sea string }
+	if err := json.Unmarshal([]byte(stdout), &got); err != nil || len(got) != 1 || got[0].Name != "home" || got[0].Sea != "south" {
+		t.Fatalf("%v %s", err, stdout)
+	}
+	stdout, _, code = rig(t, deps{}, "fleet", "--sea", "nowhere")
+	if code != 0 || !strings.Contains(stdout, `no vessel is in sea "nowhere"; seas: north, south`) {
+		t.Fatalf("code %d %s", code, stdout)
+	}
+	// without --sea both are listed
+	stdout, _, _ = rig(t, deps{}, "--json", "fleet")
+	if err := json.Unmarshal([]byte(stdout), &got); err != nil || len(got) != 2 {
+		t.Fatalf("%v %s", err, stdout)
+	}
+}
+
+func TestFleetWithNoSeaOrMachineSettingIsUnchanged(t *testing.T) {
+	twoVessels(t)
+	stdout, _, code := rig(t, deps{}, "fleet")
+	if code != 0 || strings.Contains(stdout, "SEA") || strings.Contains(stdout, "machine:") {
+		t.Fatalf("code %d\n%s", code, stdout)
+	}
+	stdout, _, _ = rig(t, deps{}, "fleet", "machine")
+	if !strings.Contains(stdout, "no machine cap is set") {
+		t.Fatal(stdout)
+	}
+}
+
+func TestFleetShowsTheMachinesUseOfItsCap(t *testing.T) {
+	twoVessels(t)
+	user, _ := os.UserHomeDir()
+	if err := os.MkdirAll(filepath.Join(user, ".config", "rig"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	os.WriteFile(config.DefaultConfigFile(user), []byte(`{"machine":{"max_agents":4}}`), 0o600)
+	slots := fmt.Sprintf(`{"slots":[
+	 {"owner_pid":%d,"vessel":"work","ticket":"t1","service":"a","at":"2026-12-02T10:00:00Z"},
+	 {"owner_pid":%d,"vessel":"home","ticket":"t2","service":"a","at":"2026-12-02T10:01:00Z"},
+	 {"owner_pid":2147483646,"vessel":"home","ticket":"t3","service":"a","at":"2026-12-02T10:02:00Z"}]}`, os.Getpid(), os.Getpid())
+	os.WriteFile(config.MachineRecordFile(user), []byte(slots), 0o600)
+
+	stdout, stderr, code := rig(t, deps{}, "fleet")
+	if code != 0 || !strings.Contains(stdout, "machine: 2 of 4 agents") {
+		t.Fatalf("code %d\n%s%s", code, stdout, stderr)
+	}
+	stdout, _, _ = rig(t, deps{}, "--json", "fleet", "machine")
+	var use struct {
+		MaxAgents   int `json:"max_agents"`
+		AgentsInUse int `json:"agents_in_use"`
+	}
+	if err := json.Unmarshal([]byte(stdout), &use); err != nil || use.MaxAgents != 4 || use.AgentsInUse != 2 {
+		t.Fatalf("%v %s", err, stdout)
+	}
+}
