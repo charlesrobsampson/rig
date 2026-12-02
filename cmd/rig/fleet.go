@@ -266,9 +266,6 @@ per product. No daemon is started to find out. The default config is the vessel 
 				}
 			}
 			if a.json {
-				if infos == nil {
-					infos = []vesselInfo{}
-				}
 				return printJSON(cmd.OutOrStdout(), infos)
 			}
 			out := cmd.OutOrStdout()
@@ -278,7 +275,9 @@ per product. No daemon is started to find out. The default config is the vessel 
 				} else {
 					fmt.Fprintln(out, "no vessels: add one with rig fleet add <name> <config>")
 				}
-				a.printMachineLine(out)
+				if err := a.printMachineLine(out); err != nil {
+					return err
+				}
 				return nil
 			}
 			showSea := len(seasOf(infos)) > 0
@@ -312,8 +311,7 @@ per product. No daemon is started to find out. The default config is the vessel 
 			if err := tw.Flush(); err != nil {
 				return err
 			}
-			a.printMachineLine(out)
-			return nil
+			return a.printMachineLine(out)
 		},
 	}
 	cmd.Flags().StringVar(&sea, "sea", "", "only the vessels labelled with this sea")
@@ -322,7 +320,7 @@ per product. No daemon is started to find out. The default config is the vessel 
 		Short: "Show the machine's use of its cap on agents (machine.max_agents)",
 		Args:  usageArgs(cobra.NoArgs),
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			use, err := a.machineUse(cmd)
+			use, err := a.machineUse()
 			if err != nil {
 				return err
 			}
@@ -333,7 +331,9 @@ per product. No daemon is started to find out. The default config is the vessel 
 				fmt.Fprintln(cmd.OutOrStdout(), "no machine cap is set (machine.max_agents in the default config)")
 				return nil
 			}
-			a.printMachineLine(cmd.OutOrStdout())
+			if err := a.printMachineLine(cmd.OutOrStdout()); err != nil {
+				return err
+			}
 			for _, s := range use.Slots {
 				fmt.Fprintf(cmd.OutOrStdout(), "  %s/%s %s\n", s.Vessel, s.Ticket, s.Service)
 			}
@@ -459,7 +459,7 @@ type machineUse struct {
 
 // machineUse reads the machine's caps from the default config layer and the shared record
 // of agents, starting nothing.
-func (a *app) machineUse(cmd *cobra.Command) (machineUse, error) {
+func (a *app) machineUse() (machineUse, error) {
 	g, err := a.global()
 	if err != nil {
 		return machineUse{}, err
@@ -485,11 +485,13 @@ func (a *app) machineUse(cmd *cobra.Command) (machineUse, error) {
 
 // printMachineLine prints `machine: 5 of 8 agents` when the machine caps agents, and the
 // month's spend when it caps that; nothing when it caps neither.
-func (a *app) printMachineLine(out io.Writer) {
-	cmd := &cobra.Command{}
-	use, err := a.machineUse(cmd)
-	if err != nil || (use.MaxAgents == 0 && use.MaxMonthUSD == 0) {
-		return
+func (a *app) printMachineLine(out io.Writer) error {
+	use, err := a.machineUse()
+	if err != nil {
+		return err // a record that cannot be read is named, not hidden
+	}
+	if use.MaxAgents == 0 && use.MaxMonthUSD == 0 {
+		return nil
 	}
 	var parts []string
 	if use.MaxAgents > 0 {
@@ -499,6 +501,7 @@ func (a *app) printMachineLine(out io.Writer) {
 		parts = append(parts, fmt.Sprintf("%s of $%.2f this month", dollars(use.SpendMonthUSD), use.MaxMonthUSD))
 	}
 	fmt.Fprintf(out, "\nmachine: %s\n", strings.Join(parts, " · "))
+	return nil
 }
 
 // machineMonthSpend is what every vessel on the machine has spent this month: the

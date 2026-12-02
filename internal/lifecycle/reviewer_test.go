@@ -39,11 +39,16 @@ type reviewRig struct {
 	onDeliver func(service, text string)
 }
 
-func newReviewRig(t *testing.T, review string) *reviewRig {
+func newReviewRig(t *testing.T, review string) *reviewRig { return newReviewRigWith(t, review, nil) }
+
+func newReviewRigWith(t *testing.T, review string, mutate func(*lifecycle.Options)) *reviewRig {
 	t.Helper()
 	r := &reviewRig{repo: testkit.NewRepo(t)}
 	r.repo.Commit(".gitignore", "node_modules/\n", "ignore installs")
 	r.fixture, r.dk, r.term = agentsFixture(t, func(o *lifecycle.Options) {
+		if mutate != nil {
+			mutate(o)
+		}
 		o.Deliver = func(ticket, service, text string) {
 			r.mu.Lock()
 			defer r.mu.Unlock()

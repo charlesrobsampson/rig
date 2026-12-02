@@ -674,3 +674,15 @@ func TestFleetShowsTheMachinesUseOfItsCap(t *testing.T) {
 		t.Fatalf("%v %s", err, stdout)
 	}
 }
+
+func TestFleetNamesACorruptMachineRecord(t *testing.T) {
+	twoVessels(t)
+	user, _ := os.UserHomeDir()
+	os.MkdirAll(filepath.Join(user, ".config", "rig"), 0o755)
+	os.WriteFile(config.DefaultConfigFile(user), []byte(`{"machine":{"max_agents":4}}`), 0o600)
+	os.WriteFile(config.MachineRecordFile(user), []byte("{nope"), 0o600)
+	_, stderr, code := rig(t, deps{}, "fleet")
+	if code == 0 || !strings.Contains(stderr, "machine-slots.json") {
+		t.Fatalf("code %d %s", code, stderr)
+	}
+}

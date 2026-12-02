@@ -885,12 +885,21 @@ func (m *Manager) ensureReviewer(ctx context.Context, l loaded, reviewer domain.
 	if err != nil {
 		return err
 	}
-	al, err := m.prepareContainerAgent(ctx, l, reviewer, eff, api.CheckoutInfo{Service: reviewer.Name, Kind: domain.CheckoutClone, Path: dir}, net, proxyEnv)
-	if err != nil {
+	// the reviewer (and tester) is an agent like the others under the machine's cap
+	if err := m.takeMachineSlot(l.id, reviewer.Name, l.statePath); err != nil {
 		return err
 	}
-	_, err = m.spawnAgent(ctx, l, reviewer, al)
-	return err
+	al, err := m.prepareContainerAgent(ctx, l, reviewer, eff, api.CheckoutInfo{Service: reviewer.Name, Kind: domain.CheckoutClone, Path: dir}, net, proxyEnv)
+	if err != nil {
+		m.warnMachine(m.releaseMachineSlot(l.id, reviewer.Name))
+		return err
+	}
+	if _, err = m.spawnAgent(ctx, l, reviewer, al); err != nil {
+		m.warnMachine(m.releaseMachineSlot(l.id, reviewer.Name))
+		return err
+	}
+	m.warnMachine(m.confirmMachineSlot(l.id, reviewer.Name))
+	return nil
 }
 
 // copyIgnored copies one path the repository ignores (installed dependencies) from the

@@ -54,6 +54,9 @@ type Options struct {
 	// cap is not checked.
 	Machine      *machine.Record
 	MachineSpend func() (float64, error)
+	// Warn reports something that went wrong without failing the operation (the
+	// daemon's logger); nil drops it.
+	Warn func(msg string, args ...any)
 
 	// Backend runs agents. Without one, starting only provisions checkouts.
 	Backend     terminal.Backend

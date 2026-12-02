@@ -42,7 +42,9 @@ func (m *Manager) launchAgents(ctx context.Context, l loaded, checkouts []api.Ch
 			p, err := m.opts.Backend.Get(ctx, terminal.PaneID(pane))
 			if err == nil && p.Alive {
 				info.PaneID, info.Note = pane, "already running"
-				m.adoptMachineSlot(l.id, svc.Name, l.statePath)
+				if w := m.warnMachine(m.adoptMachineSlot(l.id, svc.Name, l.statePath)); w != "" {
+					warnings = append(warnings, w)
+				}
 				out = append(out, info)
 				continue
 			}
@@ -76,17 +78,19 @@ func (m *Manager) launchAgents(ctx context.Context, l loaded, checkouts []api.Ch
 			al, err = m.prepareContainerAgent(ctx, l, svc, eff, checkouts[i], net, extraEnv)
 		}
 		if err != nil {
-			m.releaseMachineSlot(l.id, svc.Name)
+			m.warnMachine(m.releaseMachineSlot(l.id, svc.Name))
 			info.Error = err.Error()
 			out = append(out, info)
 			continue
 		}
 		id, err := m.spawnAgent(ctx, l, svc, al)
 		if err != nil {
-			m.releaseMachineSlot(l.id, svc.Name)
+			m.warnMachine(m.releaseMachineSlot(l.id, svc.Name))
 			info.Error = err.Error()
 		} else {
-			m.confirmMachineSlot(l.id, svc.Name)
+			if w := m.warnMachine(m.confirmMachineSlot(l.id, svc.Name)); w != "" {
+				warnings = append(warnings, w)
+			}
 			info.PaneID, info.Launched, info.Container = string(id), true, al.containerName
 		}
 		out = append(out, info)
@@ -220,7 +224,7 @@ func (m *Manager) closeAgents(ctx context.Context, id string, l loaded, force bo
 	var closed []string
 	defer func() {
 		for _, name := range closed {
-			m.releaseMachineSlot(id, name)
+			m.warnMachine(m.releaseMachineSlot(id, name))
 		}
 	}()
 	for _, svc := range agentServices(l.ticket) {

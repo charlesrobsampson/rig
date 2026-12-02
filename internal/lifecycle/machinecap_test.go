@@ -3,6 +3,7 @@ package lifecycle_test
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/charlesrobsampson/rig/internal/api"
@@ -162,5 +163,85 @@ func TestADaemonRestartKeepsRunningAgentsEvenAtTheCap(t *testing.T) {
 	use, _ := fm.record(path, 10).Use()
 	if len(use) != 1 {
 		t.Fatalf("use %v", use)
+	}
+}
+
+func capOf(path string, max int) func(*lifecycle.Options) {
+	fm := &fakeMachine{alive: map[int]bool{}}
+	return func(o *lifecycle.Options) {
+		o.Vessel, o.Machine = "north", fm.record(path, 10)
+		o.Global.Machine = config.Machine{MaxAgents: max}
+	}
+}
+
+func TestAReviewerTakesASlotUnderTheMachinesCap(t *testing.T) {
+	t.Parallel()
+	// the coder holds the one slot: the reviewer is refused, naming the cap
+	r := newReviewRigWith(t, "{}", capOf(filepath.Join(t.TempDir(), "slots.json"), 1))
+	r.commit("a.txt", "first\n")
+	r.record("svc1", "review.ready", "done", nil)
+	if rv := r.review(); rv.Status != domain.ReviewStopped || !strings.Contains(rv.Reason, "machine at capacity: 1 of 1") {
+		t.Fatalf("review = %+v", rv)
+	}
+	if r.reviewerSpawns() != 0 {
+		t.Fatal("a reviewer was spawned over the cap")
+	}
+
+	// with room for both, the reviewer runs and holds a second slot
+	path := filepath.Join(t.TempDir(), "slots.json")
+	r = newReviewRigWith(t, "{}", capOf(path, 2))
+	r.commit("a.txt", "first\n")
+	if err := r.record("svc1", "review.ready", "done", nil); err != nil {
+		t.Fatal(err)
+	}
+	fm := &fakeMachine{alive: map[int]bool{}}
+	if use, _ := fm.record(path, 10).Use(); len(use) != 2 {
+		t.Fatalf("use %v", use)
+	}
+}
+
+func TestADaemonStartCountsTheAgentsWhosePanesSurvived(t *testing.T) {
+	t.Parallel()
+	path := filepath.Join(t.TempDir(), "slots.json")
+	fm := &fakeMachine{alive: map[int]bool{}}
+	a, term := vesselOnMachine(t, "north", fm.record(path, 10), 3, nil, 0)
+	a.create("a1", testkit.NewRepo(t), testkit.NewRepo(t), testkit.NewRepo(t))
+	a.mustStart("a1", domain.SandboxHost)
+
+	fm.alive[10] = false // the daemon died; its panes did not
+	rec := fm.record(path, 20)
+	restarted := lifecycle.New(lifecycle.Options{
+		Dir: a.dir, States: a.states, Bus: a.bus, Vessel: "north", Machine: rec, Backend: term, BackendName: "fake",
+		Global: config.Global{Defaults: config.Defaults{BranchPrefix: "rig/"}, Machine: config.Machine{MaxAgents: 3}},
+	})
+	if n, err := restarted.AdoptRunningAgents(ctx); err != nil || n != 3 {
+		t.Fatalf("adopted %d, %v", n, err)
+	}
+	b, _ := vesselOnMachine(t, "south", fm.record(path, 11), 3, nil, 0)
+	b.create("b1", testkit.NewRepo(t))
+	if n, ref := launched(b.mustStart("b1", domain.SandboxHost)); n != 0 || len(ref) != 1 {
+		t.Fatalf("another vessel launched over the cap: %d %v", n, ref)
+	}
+}
+
+func TestAFailingRecordIsReportedNotSilent(t *testing.T) {
+	t.Parallel()
+	path := filepath.Join(t.TempDir(), "slots.json")
+	fm := &fakeMachine{alive: map[int]bool{}}
+	var warned []string
+	a, _ := agentFixture(t, func(o *lifecycle.Options) {
+		o.Vessel, o.Machine = "north", fm.record(path, 10)
+		o.Global.Machine = config.Machine{MaxAgents: 2}
+		o.Warn = func(msg string, args ...any) { warned = append(warned, msg) }
+	})
+	a.create("a1", testkit.NewRepo(t))
+	a.mustStart("a1", domain.SandboxHost)
+	os.WriteFile(path, []byte("{broken"), 0o600)
+	res := a.mustStart("a1", domain.SandboxHost) // already running: adopted
+	if len(res.Warnings) == 0 || !strings.Contains(strings.Join(res.Warnings, "\n"), "slots.json") {
+		t.Fatalf("warnings %v", res.Warnings)
+	}
+	if len(warned) == 0 {
+		t.Fatal("nothing was logged")
 	}
 }
