@@ -3,8 +3,10 @@ package main
 import (
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
 	"text/tabwriter"
 	"time"
@@ -15,6 +17,7 @@ import (
 	"github.com/charlesrobsampson/rig/internal/clock"
 	"github.com/charlesrobsampson/rig/internal/config"
 	"github.com/charlesrobsampson/rig/internal/domain"
+	"github.com/charlesrobsampson/rig/internal/machine"
 	"github.com/charlesrobsampson/rig/internal/registry"
 	"github.com/charlesrobsampson/rig/internal/state"
 )
@@ -154,6 +157,7 @@ func standing(tickets []api.TicketSummary) string {
 // vesselInfo is one vessel as `rig fleet` shows it.
 type vesselInfo struct {
 	Name    string `json:"name"`
+	Sea     string `json:"sea,omitempty"`
 	Config  string `json:"config"`
 	Home    string `json:"home,omitempty"`
 	Running bool   `json:"running"`
@@ -206,7 +210,7 @@ func (a *app) inspectVessel(cmd *cobra.Command, h config.NamedVessel) (vesselInf
 		info.Error = err.Error()
 		return info, nil
 	}
-	info.Home = g.Paths.Home
+	info.Home, info.Sea = g.Paths.Home, g.Sea
 	c, err := sub.connect(cmd.Context(), false)
 	if err != nil {
 		// No daemon: read the ticket files directly, as the registry does for the daemon.
@@ -239,6 +243,7 @@ func (i *vesselInfo) setSpend(tickets []api.TicketSummary, now time.Time) {
 }
 
 func newFleetCmd(a *app) *cobra.Command {
+	var sea string
 	cmd := &cobra.Command{
 		Use:   "fleet",
 		Short: "List your vessels (rig instances) you can choose with --vessel, and whether their daemons run",
@@ -252,20 +257,36 @@ per product. No daemon is started to find out. The default config is the vessel 
 			if err != nil {
 				return err
 			}
-			var infos []vesselInfo
+			var all, infos []vesselInfo
 			for _, h := range visibleVessels(fleet, user) {
 				info, _ := a.inspectVessel(cmd, h)
-				infos = append(infos, info)
+				all = append(all, info)
+				if sea == "" || info.Sea == sea {
+					infos = append(infos, info)
+				}
 			}
 			if a.json {
 				return printJSON(cmd.OutOrStdout(), infos)
 			}
+			out := cmd.OutOrStdout()
 			if len(infos) == 0 {
-				fmt.Fprintln(cmd.OutOrStdout(), "no vessels: add one with rig fleet add <name> <config>")
+				if sea != "" && len(all) > 0 {
+					fmt.Fprintf(out, "no vessel is in sea %q; seas: %s\n", sea, strings.Join(seasOf(all), ", "))
+				} else {
+					fmt.Fprintln(out, "no vessels: add one with rig fleet add <name> <config>")
+				}
+				if err := a.printMachineLine(out); err != nil {
+					return err
+				}
 				return nil
 			}
-			tw := tabwriter.NewWriter(cmd.OutOrStdout(), 0, 0, 2, ' ', 0)
-			fmt.Fprintln(tw, "VESSEL\tDAEMON\tTICKETS\tSPEND\tHOME\tCONFIG")
+			showSea := len(seasOf(infos)) > 0
+			tw := tabwriter.NewWriter(out, 0, 0, 2, ' ', 0)
+			if showSea {
+				fmt.Fprintln(tw, "VESSEL\tSEA\tDAEMON\tTICKETS\tSPEND\tHOME\tCONFIG")
+			} else {
+				fmt.Fprintln(tw, "VESSEL\tDAEMON\tTICKETS\tSPEND\tHOME\tCONFIG")
+			}
 			for _, i := range infos {
 				daemon, tickets := "stopped", "-"
 				if i.Running {
@@ -277,12 +298,48 @@ per product. No daemon is started to find out. The default config is the vessel 
 				if i.Error != "" {
 					daemon = "error: " + i.Error
 				}
+				if showSea {
+					sea := i.Sea
+					if sea == "" {
+						sea = "-"
+					}
+					fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\t%s\t%s\n", i.Name, sea, daemon, tickets, dollars(i.SpendUSD), i.Home, i.Config)
+					continue
+				}
 				fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\t%s\n", i.Name, daemon, tickets, dollars(i.SpendUSD), i.Home, i.Config)
 			}
-			return tw.Flush()
+			if err := tw.Flush(); err != nil {
+				return err
+			}
+			return a.printMachineLine(out)
 		},
 	}
+	cmd.Flags().StringVar(&sea, "sea", "", "only the vessels labelled with this sea")
 	cmd.AddCommand(&cobra.Command{
+		Use:   "machine",
+		Short: "Show the machine's use of its cap on agents (machine.max_agents)",
+		Args:  usageArgs(cobra.NoArgs),
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			use, err := a.machineUse()
+			if err != nil {
+				return err
+			}
+			if a.json {
+				return printJSON(cmd.OutOrStdout(), use)
+			}
+			if use.MaxAgents == 0 && use.MaxMonthUSD == 0 {
+				fmt.Fprintln(cmd.OutOrStdout(), "no machine cap is set (machine.max_agents in the default config)")
+				return nil
+			}
+			if err := a.printMachineLine(cmd.OutOrStdout()); err != nil {
+				return err
+			}
+			for _, s := range use.Slots {
+				fmt.Fprintf(cmd.OutOrStdout(), "  %s/%s %s\n", s.Vessel, s.Ticket, s.Service)
+			}
+			return nil
+		},
+	}, &cobra.Command{
 		Use:   "add <name> <config>",
 		Short: "Register a config as a vessel you can choose by name",
 		Args:  usageArgs(cobra.ExactArgs(2)),
@@ -374,4 +431,104 @@ func (a *app) listAll(cmd *cobra.Command) error {
 		}
 	}
 	return nil
+}
+
+// seasOf lists the distinct sea labels of the vessels, sorted.
+func seasOf(infos []vesselInfo) []string {
+	seen := map[string]bool{}
+	var out []string
+	for _, i := range infos {
+		if i.Sea != "" && !seen[i.Sea] {
+			seen[i.Sea] = true
+			out = append(out, i.Sea)
+		}
+	}
+	sort.Strings(out)
+	return out
+}
+
+// machineUse is how much of the machine's caps is used (`rig fleet machine --json`).
+type machineUse struct {
+	MaxAgents   int `json:"max_agents"`
+	AgentsInUse int `json:"agents_in_use"`
+	// Slots are the agents holding a place, whichever vessel they are in.
+	Slots         []machine.Slot `json:"slots"`
+	MaxMonthUSD   float64        `json:"max_month_usd,omitempty"`
+	SpendMonthUSD *float64       `json:"spend_month_usd,omitempty"`
+}
+
+// machineUse reads the machine's caps from the default config layer and the shared record
+// of agents, starting nothing.
+func (a *app) machineUse() (machineUse, error) {
+	g, err := a.global()
+	if err != nil {
+		return machineUse{}, err
+	}
+	use := machineUse{MaxAgents: g.Machine.MaxAgents, MaxMonthUSD: g.Machine.MaxMonthUSD, Slots: []machine.Slot{}}
+	if use.MaxAgents > 0 && g.Machine.Record != "" {
+		slots, err := machine.New(g.Machine.Record).Use()
+		if err != nil {
+			return use, err
+		}
+		if slots != nil {
+			use.Slots = slots
+		}
+		use.AgentsInUse = len(use.Slots)
+	}
+	if use.MaxMonthUSD > 0 {
+		if spent, err := machineMonthSpend(g, a.now()); err == nil {
+			use.SpendMonthUSD = &spent
+		}
+	}
+	return use, nil
+}
+
+// printMachineLine prints `machine: 5 of 8 agents` when the machine caps agents, and the
+// month's spend when it caps that; nothing when it caps neither.
+func (a *app) printMachineLine(out io.Writer) error {
+	use, err := a.machineUse()
+	if err != nil {
+		return err // a record that cannot be read is named, not hidden
+	}
+	if use.MaxAgents == 0 && use.MaxMonthUSD == 0 {
+		return nil
+	}
+	var parts []string
+	if use.MaxAgents > 0 {
+		parts = append(parts, fmt.Sprintf("%d of %d agents", use.AgentsInUse, use.MaxAgents))
+	}
+	if use.MaxMonthUSD > 0 {
+		parts = append(parts, fmt.Sprintf("%s of $%.2f this month", dollars(use.SpendMonthUSD), use.MaxMonthUSD))
+	}
+	fmt.Fprintf(out, "\nmachine: %s\n", strings.Join(parts, " · "))
+	return nil
+}
+
+// machineMonthSpend is what every vessel on the machine has spent this month: the
+// registered vessels and this one, each counted once by its tickets directory.
+func machineMonthSpend(own config.Global, now time.Time) (float64, error) {
+	user, err := os.UserHomeDir()
+	if err != nil {
+		return 0, err
+	}
+	fleet, err := config.LoadFleet(user)
+	if err != nil {
+		return 0, err
+	}
+	dirs := map[string]bool{own.TicketsDir(): true}
+	for _, h := range fleet.All(user) {
+		if g, err := config.LoadGlobal(config.GlobalOptions{Path: h.Config}); err == nil {
+			dirs[g.TicketsDir()] = true
+		}
+	}
+	var total float64
+	for dir := range dirs {
+		tickets, err := registry.New(dir, state.NewManager(clock.Real())).List()
+		if err != nil {
+			continue
+		}
+		_, month := vesselSpend(tickets, now)
+		total += month
+	}
+	return total, nil
 }

@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/charlesrobsampson/rig/internal/contract"
+	"github.com/charlesrobsampson/rig/internal/machine"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -46,6 +47,16 @@ type Options struct {
 	// with the supervisor and the injector, because seq is numbered by a single writer;
 	// nil gives this manager its own.
 	Timeline *timeline.Log
+
+	// Machine is the record of the agents on this machine (nil: built from
+	// Global.Machine.Record when machine.max_agents is set). MachineSpend says what every
+	// vessel on the machine has spent this month, for machine.max_month_usd; nil means the
+	// cap is not checked.
+	Machine      *machine.Record
+	MachineSpend func() (float64, error)
+	// Warn reports something that went wrong without failing the operation (the
+	// daemon's logger); nil drops it.
+	Warn func(msg string, args ...any)
 
 	// Backend runs agents. Without one, starting only provisions checkouts.
 	Backend     terminal.Backend
@@ -104,6 +115,9 @@ type Manager struct {
 	// is not yet recorded in state.json, so two starts at once cannot both take the last slot.
 	capMu    sync.Mutex
 	starting map[string]bool
+
+	machineOnce sync.Once
+	machine     *machine.Record
 
 	// pendingMu guards pending: tickets whose review round is marked as started but
 	// not yet pinned to a commit (runRound has not finished). A round marked reviewing

@@ -29,6 +29,26 @@ type Global struct {
 	Jira       Jira       `json:"jira"`
 	GitHub     GitHub     `json:"github"`
 	Closeout   Closeout   `json:"closeout"`
+	// Machine is the cap every daemon on the machine honours together (docs/formats.md
+	// "The machine's cap"). It is read from the machine layer only.
+	Machine Machine `json:"machine"`
+	// Sea is an optional label for the vessel, shown and filtered by `rig fleet`.
+	Sea string `json:"sea,omitempty"`
+}
+
+// Machine is the machine-wide cap. Zero means no cap: with neither set, nothing changes.
+type Machine struct {
+	// MaxAgents is how many agents may run at once across every vessel on the machine.
+	MaxAgents int `json:"max_agents,omitempty"`
+	// MaxMonthUSD stops new agent launches once the vessels' spend this month reaches it.
+	MaxMonthUSD float64 `json:"max_month_usd,omitempty"`
+	// Record is the shared slot record (not a setting: <user home>/.config/rig/machine-slots.json).
+	Record string `json:"-"`
+}
+
+// MachineRecordFile is the shared record of the agents running on this machine.
+func MachineRecordFile(userHome string) string {
+	return filepath.Join(userHome, ".config", "rig", "machine-slots.json")
 }
 
 // Closeout says how long a finished ticket's record is kept in each form
@@ -241,6 +261,7 @@ func LoadGlobalResolved(opts GlobalOptions) (Global, Sources, error) {
 	}
 
 	g := defaultGlobal(home)
+	g.Machine.Record = MachineRecordFile(home)
 	src := Sources{Files: map[string]string{}, Keys: map[string]string{}}
 	base, err := json.Marshal(g)
 	if err != nil {
@@ -272,6 +293,9 @@ func LoadGlobalResolved(opts GlobalOptions) (Global, Sources, error) {
 			return Global{}, Sources{}, fmt.Errorf("parse %s: %w", path, err)
 		}
 		dropNulls(vessel)
+		if _, ok := vessel["machine"]; ok && !sameFile(path, machinePath) {
+			return Global{}, Sources{}, fmt.Errorf("invalid config %s:\n  - machine: is the machine's setting and is read only from %s, so one vessel cannot change it for the others", path, machinePath)
+		}
 	}
 
 	var machineData []byte
@@ -462,6 +486,15 @@ func validateGlobal(g Global) []string {
 	}
 	if g.Limits.MaxActiveTickets < 1 {
 		add("limits.max_active_tickets: must be at least 1")
+	}
+	if g.Machine.MaxAgents < 0 {
+		add("machine.max_agents: must not be negative (0 or absent is no cap)")
+	}
+	if g.Machine.MaxMonthUSD < 0 {
+		add("machine.max_month_usd: must not be negative (0 or absent is no cap)")
+	}
+	if g.Sea != "" && !vesselName.MatchString(g.Sea) {
+		add("sea: %q is invalid (letters, digits, - and _)", g.Sea)
 	}
 	if !filepath.IsAbs(g.Paths.Home) {
 		add("paths.home: %s must be an absolute path", g.Paths.Home)
