@@ -141,6 +141,12 @@ func TestLoadGlobalRejectsBadConfigFiles(t *testing.T) {
 		{"keep shorter than raw", `{"closeout":{"transcripts_raw_days":60,"transcripts_keep_days":30}}`, []string{"closeout", "transcripts_keep_days"}},
 		{"zero build cache", `{"closeout":{"build_cache_keep_gb":0}}`, []string{"closeout", "build_cache_keep_gb"}},
 		{"empty claude version", `{"docker":{"claude_version":""}}`, []string{"docker.claude_version"}},
+		{"empty agent package", `{"docker":{"agent_packages":["libnss3",""]}}`, []string{"docker.agent_packages[1]"}},
+		{"agent package with a space", `{"docker":{"agent_packages":["libnss3 curl"]}}`, []string{"docker.agent_packages[0]", "libnss3 curl"}},
+		{"agent package with shell", `{"docker":{"agent_packages":["x;rm -rf /"]}}`, []string{"docker.agent_packages[0]"}},
+		{"agent package with substitution", `{"docker":{"agent_packages":["$(id)"]}}`, []string{"docker.agent_packages[0]"}},
+		{"agent package starting with a dash", `{"docker":{"agent_packages":["-y"]}}`, []string{"docker.agent_packages[0]"}},
+		{"duplicate agent package", `{"docker":{"agent_packages":["libnss3","libgbm1","libnss3"]}}`, []string{"docker.agent_packages[2]", "libnss3", "twice"}},
 		{"bad egress host", `{"egress":{"default_allow":["bad host!"]}}`, []string{"egress.default_allow", "bad host!"}},
 		{"bad egress port", `{"egress":{"default_ports":[70000]}}`, []string{"egress.default_ports", "70000"}},
 		{"several problems reported together", `{"limits":{"max_active_tickets":0},"defaults":{"harness":""}}`, []string{"max_active_tickets", "harness"}},
@@ -424,5 +430,39 @@ func TestCloseoutDefaultsAreThirtyDaysAYearAndTenGigabytes(t *testing.T) {
 	got, err = load(t, `{"closeout":{"transcripts_raw_days":7,"build_cache_keep_gb":2}}`, env{})
 	if err != nil || got.Closeout.TranscriptsRawDays != 7 || got.Closeout.TranscriptsKeepDays != 365 || got.Closeout.BuildCacheKeepGB != 2 {
 		t.Errorf("closeout = %+v, %v; want only the given settings changed", got.Closeout, err)
+	}
+}
+
+func TestAgentPackagesDefaultToNoneAndAValidListIsKept(t *testing.T) {
+	g, err := load(t, `{}`, env{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(g.Docker.AgentPackages) != 0 {
+		t.Errorf("default agent_packages = %v, want none", g.Docker.AgentPackages)
+	}
+	g, err = load(t, `{"docker":{"agent_packages":["libnss3","libatk1.0-0","libstdc++6","g++=4:12.2.0-3","libc6:amd64"]}}`, env{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := []string{"libnss3", "libatk1.0-0", "libstdc++6", "g++=4:12.2.0-3", "libc6:amd64"}; !reflect.DeepEqual(g.Docker.AgentPackages, want) {
+		t.Errorf("agent_packages = %v, want %v", g.Docker.AgentPackages, want)
+	}
+}
+
+func TestAVesselsAgentPackagesReplaceTheMachinesWhole(t *testing.T) {
+	g, src, _, err := loadOver(t, `{"docker":{"agent_packages":["libnss3","libgbm1"]}}`, `{"paths":{"home":"/v"},"docker":{"agent_packages":["libasound2"]}}`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(g.Docker.AgentPackages, []string{"libasound2"}) || src.Keys["docker.agent_packages"] != "vessel" {
+		t.Errorf("packages = %v, source %q", g.Docker.AgentPackages, src.Keys["docker.agent_packages"])
+	}
+	g, src, _, err = loadOver(t, `{"docker":{"agent_packages":["libnss3","libgbm1"]}}`, `{"paths":{"home":"/v"}}`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(g.Docker.AgentPackages, []string{"libnss3", "libgbm1"}) || src.Keys["docker.agent_packages"] != "machine" {
+		t.Errorf("packages = %v, source %q", g.Docker.AgentPackages, src.Keys["docker.agent_packages"])
 	}
 }
