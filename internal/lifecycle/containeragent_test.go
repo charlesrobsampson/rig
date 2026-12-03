@@ -2,6 +2,7 @@ package lifecycle_test
 
 import (
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"sort"
@@ -389,5 +390,36 @@ func TestNoAgentIsStartedForAContainerServiceWithoutDocker(t *testing.T) {
 	a := f.mustStart("demo", domain.SandboxContainer).Agents[0]
 	if a.Launched || !strings.Contains(a.Note, "needs Docker") || len(term.Spawned()) != 0 {
 		t.Errorf("agent = %+v", a)
+	}
+}
+
+func TestTheAgentImageStatusSaysWhetherTheExtraPackagesAreIn(t *testing.T) {
+	t.Parallel()
+	f, dk, _ := agentsFixture(t, func(o *lifecycle.Options) {
+		o.Global.Docker.AgentPackages = []string{"libnss3", "libgbm1"}
+	})
+	st := f.lc.AgentImage(ctx)
+	if st == nil || st.Built || st.Base != "debian:bookworm-slim" || st.Tag == "" || len(st.Packages) != 2 || st.Error != "" {
+		t.Fatalf("before any agent started: %+v", st)
+	}
+	f.create("demo", testkit.NewRepo(t))
+	f.mustStart("demo", domain.SandboxContainer)
+	if b := dk.Builds(); len(b) != 1 || b[0].Args["AGENT_PACKAGES"] != "libgbm1 libnss3" {
+		t.Fatalf("builds = %+v", b)
+	}
+	if after := f.lc.AgentImage(ctx); !after.Built || after.Tag != st.Tag {
+		t.Errorf("after the start: %+v, want built under tag %s", after, st.Tag)
+	}
+	dk.Down(errors.New("daemon stopped"))
+	if down := f.lc.AgentImage(ctx); down == nil || down.Error == "" {
+		t.Errorf("docker down: %+v, want the error", down)
+	}
+}
+
+func TestTheAgentImageStatusIsAbsentWithoutDocker(t *testing.T) {
+	t.Parallel()
+	f, _, _ := agentsFixture(t, func(o *lifecycle.Options) { o.Docker = nil })
+	if st := f.lc.AgentImage(ctx); st != nil {
+		t.Errorf("status = %+v, want nil", st)
 	}
 }

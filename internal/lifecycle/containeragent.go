@@ -245,3 +245,20 @@ func containerCostCommand(eventsPath string) string {
 	// complete lines)
 	return `sh -c '{ tr -d "\n"; echo; } | sed -n "s/.*\"total_cost_usd\": *\([0-9.eE+-][0-9.eE+-]*\).*/cost \1/p" >> ` + eventsPath + `' rig-cost`
 }
+
+// AgentImage says whether the agent image for the default base exists with the extra
+// packages docker.agent_packages names; nil when there is no Docker to ask.
+func (m *Manager) AgentImage(ctx context.Context) *api.AgentImageStatus {
+	if m.agentImages == nil {
+		return nil
+	}
+	base := m.opts.Global.Docker.AgentBase
+	st := &api.AgentImageStatus{Base: base, Packages: append([]string{}, m.opts.Global.Docker.AgentPackages...)}
+	info, err := m.agentImages.Status(ctx, base)
+	if err != nil {
+		st.Error = err.Error()
+		return st
+	}
+	st.Tag, st.Built, st.Packages = info.Tag, info.Built, append([]string{}, info.Packages...)
+	return st
+}
