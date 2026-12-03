@@ -151,7 +151,7 @@ func New(o Options) *Manager {
 			min, max = 41000, 41999
 		}
 		m.egressImages = egress.NewImages(o.Docker, o.EgressBinary, "")
-		m.agentImages = agentimage.New(o.Docker, o.Global.Docker.ClaudeVersion, o.Global.Docker.ExtraCACerts)
+		m.agentImages = agentimage.New(o.Docker, o.Global.Docker.ClaudeVersion, o.Global.Docker.ExtraCACerts).WithPackages(o.Global.Docker.AgentPackages)
 		m.ports = ports.New(ports.Options{Dir: o.Dir, States: o.States, Min: min, Max: max, Probe: m.portUsable})
 	}
 	return m

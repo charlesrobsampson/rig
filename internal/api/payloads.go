@@ -12,6 +12,21 @@ type StatusResult struct {
 	Version       string `json:"version"`
 	PID           int    `json:"pid"`
 	UptimeSeconds int64  `json:"uptime_seconds"`
+	// AgentImage says what the image agents run on has been given (docs/formats.md);
+	// absent when the daemon has no Docker to ask.
+	AgentImage *AgentImageStatus `json:"agent_image,omitempty"`
+}
+
+// AgentImageStatus is the agent image for the default base (docker.agent_base): its
+// tag, whether it has been built, and the extra system packages docker.agent_packages
+// asks for. A service with its own Dockerfile has its own image, not covered here.
+type AgentImageStatus struct {
+	Base     string   `json:"base"`
+	Tag      string   `json:"tag,omitempty"`
+	Built    bool     `json:"built"`
+	Packages []string `json:"packages"`
+	// Error is why the image could not be looked up (Docker unreachable, say).
+	Error string `json:"error,omitempty"`
 }
 
 type TicketListResult struct {

@@ -502,3 +502,31 @@ func TestRequestsDuringShutdownDoNotRace(t *testing.T) {
 		h.wait(t)
 	}
 }
+
+func TestStatusCarriesTheAgentImageOnlyWhenAHookIsSet(t *testing.T) {
+	h := start(t, nil)
+	c := dial(t, h.opts.SocketPath)
+	c.call(t, api.MethodHello, api.HelloParams{Client: "test", Version: "x"})
+	var status api.StatusResult
+	if err := json.Unmarshal(c.call(t, api.MethodStatus, nil).Result, &status); err != nil || status.Version == "" {
+		t.Fatalf("status: %+v, %v", status, err)
+	}
+	if status.AgentImage != nil {
+		t.Errorf("agent image without a hook: %+v", status.AgentImage)
+	}
+	if raw := c.call(t, api.MethodStatus, nil).Result; strings.Contains(string(raw), "agent_image") {
+		t.Errorf("status = %s, want no agent_image key", raw)
+	}
+
+	h = start(t, func(s *daemon.Server) {
+		s.SetAgentImage(func(context.Context) *api.AgentImageStatus {
+			return &api.AgentImageStatus{Base: "debian:bookworm-slim", Tag: "rig-agent:abc", Built: true, Packages: []string{"libnss3"}}
+		})
+	})
+	c = dial(t, h.opts.SocketPath)
+	c.call(t, api.MethodHello, api.HelloParams{Client: "test", Version: "x"})
+	json.Unmarshal(c.call(t, api.MethodStatus, nil).Result, &status)
+	if a := status.AgentImage; a == nil || !a.Built || a.Tag != "rig-agent:abc" || len(a.Packages) != 1 {
+		t.Errorf("agent image = %+v", a)
+	}
+}

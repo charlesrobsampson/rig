@@ -248,3 +248,147 @@ func TestTheBuiltRecipeInstallsTmuxOnBothPackageManagers(t *testing.T) {
 		}
 	}
 }
+
+// recipeOf builds with the fake docker and returns the Dockerfile text and the spec.
+func recipeOf(t *testing.T, b *agentimage.Builder, d *testkit.FakeDocker) (string, docker.BuildSpec) {
+	t.Helper()
+	var recipe string
+	var spec docker.BuildSpec
+	d.OnBuild(func(s docker.BuildSpec) error {
+		spec = s
+		raw, err := os.ReadFile(filepath.Join(s.ContextDir, "Dockerfile"))
+		recipe = string(raw)
+		return err
+	})
+	ensure(t, b, "golang:1.24")
+	return recipe, spec
+}
+
+func TestExtraPackagesAreInstalledWhenTheImageIsBuilt(t *testing.T) {
+	d := fake(t)
+	b := agentimage.New(d, "", nil).WithPackages([]string{"libnss3", "libgbm1", "libasound2", "libnss3"})
+	recipe, spec := recipeOf(t, b, d)
+	if spec.Args["AGENT_PACKAGES"] != "libasound2 libgbm1 libnss3" {
+		t.Errorf("AGENT_PACKAGES = %q, want the sorted, deduplicated names", spec.Args["AGENT_PACKAGES"])
+	}
+	if spec.Labels["rig.agent-packages"] != "libasound2 libgbm1 libnss3" {
+		t.Errorf("labels = %v", spec.Labels)
+	}
+	flat := strings.ReplaceAll(recipe, "\\\n", " ")
+	for _, want := range []string{"ARG AGENT_PACKAGES", "apt-get install -y --no-install-recommends $AGENT_PACKAGES", "apk add --no-cache $AGENT_PACKAGES"} {
+		if !strings.Contains(flat, want) {
+			t.Errorf("the recipe lacks %q:\n%s", want, recipe)
+		}
+	}
+	if strings.Index(recipe, "COPY certs/") > strings.Index(recipe, "ARG AGENT_PACKAGES") {
+		t.Error("the certificates must be in place before the extra packages are downloaded")
+	}
+}
+
+func TestWithoutExtraPackagesTheImageIsUnchanged(t *testing.T) {
+	d := fake(t)
+	recipe, spec := recipeOf(t, agentimage.New(d, "", nil), d)
+	if strings.Contains(recipe, "AGENT_PACKAGES") {
+		t.Errorf("the recipe mentions the setting without it:\n%s", recipe)
+	}
+	if _, ok := spec.Args["AGENT_PACKAGES"]; ok {
+		t.Errorf("build args = %v", spec.Args)
+	}
+	if _, ok := spec.Labels["rig.agent-packages"]; ok {
+		t.Errorf("labels = %v", spec.Labels)
+	}
+	raw, _ := os.ReadFile("Dockerfile")
+	if recipe != string(raw) {
+		t.Error("the recipe is not the embedded Dockerfile byte for byte")
+	}
+	// The tag formula for no packages is what it was before the setting existed: a
+	// change here rebuilds every agent image. (If the Dockerfile itself is edited on
+	// purpose, this literal moves with it.)
+	if tag, _ := ensure(t, agentimage.New(fake(t), "", nil), "golang:1.24"); tag != "rig-agent:94db9e35ccc9" {
+		t.Errorf("tag without packages = %s, want rig-agent:94db9e35ccc9, the tag from before the setting", tag)
+	}
+	// An empty list is the same image, with the same tag, as no list.
+	d2 := fake(t)
+	a, _ := ensure(t, agentimage.New(d2, "", nil), "golang:1.24")
+	b, _ := ensure(t, agentimage.New(d2, "", nil).WithPackages([]string{}), "golang:1.24")
+	if a != b {
+		t.Errorf("tags %s and %s differ for no packages", a, b)
+	}
+}
+
+func TestThePackageListMovesTheTagButItsOrderDoesNot(t *testing.T) {
+	d := fake(t)
+	none, _ := ensure(t, agentimage.New(d, "", nil), "golang:1.24")
+	ab, _ := ensure(t, agentimage.New(d, "", nil).WithPackages([]string{"a", "b"}), "golang:1.24")
+	ba, _ := ensure(t, agentimage.New(d, "", nil).WithPackages([]string{"b", "a", "a"}), "golang:1.24")
+	c, _ := ensure(t, agentimage.New(d, "", nil).WithPackages([]string{"a", "c"}), "golang:1.24")
+	if ab != ba {
+		t.Errorf("order changed the tag: %s %s", ab, ba)
+	}
+	if ab == none || c == none || c == ab {
+		t.Errorf("tags: none %s, ab %s, ac %s", none, ab, c)
+	}
+}
+
+func TestAPackageNameThatCouldAddToTheCommandIsRefused(t *testing.T) {
+	d := fake(t)
+	for _, name := range []string{"", "a b", "x;y", "$(id)", "-y", "a*"} {
+		_, _, err := agentimage.New(d, "", nil).WithPackages([]string{name}).Ensure(ctx, "golang:1.24")
+		if err == nil || !strings.Contains(err.Error(), "package") {
+			t.Errorf("name %q: err = %v", name, err)
+		}
+	}
+	if n := len(d.Builds()); n != 0 {
+		t.Errorf("%d builds, want none", n)
+	}
+}
+
+func TestStatusSaysWhetherTheImageWithThePackagesExistsWithoutBuilding(t *testing.T) {
+	d := fake(t)
+	b := agentimage.New(d, "", nil).WithPackages([]string{"libnss3"})
+	st, err := b.Status(ctx, "golang:1.24")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if st.Built || st.Base != "golang:1.24" || st.Tag == "" || len(st.Packages) != 1 || st.Packages[0] != "libnss3" {
+		t.Errorf("before the build: %+v", st)
+	}
+	if n := len(d.Builds()); n != 0 {
+		t.Fatalf("Status built %d images", n)
+	}
+	tag, _ := ensure(t, b, "golang:1.24")
+	st, err = b.Status(ctx, "golang:1.24")
+	if err != nil || !st.Built || st.Tag != tag {
+		t.Errorf("after the build: %+v, %v (tag %s)", st, err, tag)
+	}
+	d.Down(errors.New("daemon stopped"))
+	if _, err := b.Status(ctx, "golang:1.24"); !errors.Is(err, docker.ErrUnavailable) {
+		t.Errorf("docker down: %v", err)
+	}
+}
+
+// slowBuild stands in for Docker with a build that waits, outside the fake's own lock.
+type slowBuild struct {
+	docker.Docker
+	building, release chan struct{}
+}
+
+func (s slowBuild) BuildImage(ctx context.Context, spec docker.BuildSpec) error {
+	close(s.building)
+	<-s.release
+	return s.Docker.BuildImage(ctx, spec)
+}
+
+func TestStatusDoesNotWaitForABuild(t *testing.T) {
+	sd := slowBuild{Docker: fake(t), building: make(chan struct{}), release: make(chan struct{})}
+	b := agentimage.New(sd, "", nil).WithPackages([]string{"libnss3"})
+	done := make(chan struct{})
+	go func() { defer close(done); b.Ensure(ctx, "golang:1.24") }()
+	<-sd.building
+	st, err := b.Status(ctx, "golang:1.24") // would hang on the build lock
+	close(sd.release)
+	<-done
+	if err != nil || st.Built {
+		t.Errorf("status during the build: %+v, %v", st, err)
+	}
+}

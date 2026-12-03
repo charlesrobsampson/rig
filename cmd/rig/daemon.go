@@ -294,6 +294,7 @@ func (a *app) runDaemon(cmd *cobra.Command, _ []string) error {
 		return lc.Touched(context.Background(), t, st)
 	})
 	daemon.RegisterLifecycleHandlers(srv, lc)
+	srv.SetAgentImage(lc.AgentImage)
 	daemon.RegisterTimelineHandler(srv, g.TicketsDir())
 	summaries.SetInputs(summaryInputs{lc: lc, reg: reg})
 	reconciler = reconcile.New(reconcile.Options{Dir: g.TicketsDir(), States: states, Docker: dk, Backend: backend, Bus: bus, Clock: clk, Logger: logger, Busy: lc.Busy})
@@ -351,7 +352,29 @@ func (a *app) printStatus(cmd *cobra.Command, c *client.Client) error {
 	}
 	up := time.Duration(status.UptimeSeconds) * time.Second
 	fmt.Fprintf(cmd.OutOrStdout(), "rigd %s running (pid %d, up %s)\n", status.Version, status.PID, up)
+	if line := agentImageLine(status.AgentImage); line != "" {
+		fmt.Fprintln(cmd.OutOrStdout(), line)
+	}
 	return nil
+}
+
+// agentImageLine is the one line `rig daemon status` says about the agent image: whether
+// the image agents run on has the extra system packages docker.agent_packages names.
+func agentImageLine(s *api.AgentImageStatus) string {
+	if s == nil {
+		return ""
+	}
+	list := strings.Join(s.Packages, ", ")
+	switch {
+	case s.Error != "":
+		return fmt.Sprintf("agent image: cannot tell (%s)", s.Error)
+	case len(s.Packages) == 0:
+		return fmt.Sprintf("agent image: %s, no extra system packages (docker.agent_packages is empty)", s.Base)
+	case s.Built:
+		return fmt.Sprintf("agent image: %s on %s has %d extra system packages (%s)", s.Tag, s.Base, len(s.Packages), list)
+	default:
+		return fmt.Sprintf("agent image: not built yet with the %d extra system packages (%s); it is built when the next agent starts", len(s.Packages), list)
+	}
 }
 
 func (a *app) stopDaemon(cmd *cobra.Command, _ []string) error {

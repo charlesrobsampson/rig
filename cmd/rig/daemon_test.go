@@ -173,3 +173,49 @@ func TestStartReportsASpawnFailureAsUnavailable(t *testing.T) {
 		t.Errorf("code %d, stderr %q; want exit 4 with the cause", code, stderr)
 	}
 }
+
+func TestAgentImageLineSaysWhetherThePackagesAreIn(t *testing.T) {
+	tests := []struct {
+		name string
+		in   *api.AgentImageStatus
+		want []string
+	}{
+		{"no daemon docker", nil, nil},
+		{"none configured", &api.AgentImageStatus{Base: "debian:bookworm-slim"}, []string{"no extra system packages", "docker.agent_packages"}},
+		{"built", &api.AgentImageStatus{Base: "debian:bookworm-slim", Tag: "rig-agent:abc", Built: true, Packages: []string{"libgbm1", "libnss3"}}, []string{"rig-agent:abc", "2 extra system packages", "libgbm1, libnss3"}},
+		{"not built", &api.AgentImageStatus{Base: "debian:bookworm-slim", Tag: "rig-agent:abc", Packages: []string{"libnss3"}}, []string{"not built yet", "libnss3", "next agent starts"}},
+		{"docker down", &api.AgentImageStatus{Base: "b", Packages: []string{"x"}, Error: "docker is down"}, []string{"cannot tell", "docker is down"}},
+	}
+	for _, tt := range tests {
+		got := agentImageLine(tt.in)
+		if tt.want == nil && got != "" {
+			t.Errorf("%s: %q, want nothing", tt.name, got)
+		}
+		for _, w := range tt.want {
+			if !strings.Contains(got, w) {
+				t.Errorf("%s: %q lacks %q", tt.name, got, w)
+			}
+		}
+	}
+}
+
+func TestDaemonStatusReportsTheAgentImage(t *testing.T) {
+	home := rigEnv(t)
+	cfg := filepath.Join(t.TempDir(), "config.json")
+	os.WriteFile(cfg, []byte(`{"paths":{"home":"`+home+`"},"docker":{"agent_packages":["libnss3","libgbm1"]}}`), 0o600)
+	t.Setenv("RIG_CONFIG", cfg)
+	d := &inProcessDaemon{docker: testkit.NewFakeDocker()}
+	t.Cleanup(func() { d.shutdown(t) })
+	if _, stderr, code := rig(t, deps{spawner: d.spawn}, "daemon", "start"); code != 0 {
+		t.Fatalf("start: %d %q", code, stderr)
+	}
+	stdout, _, code := rig(t, deps{spawner: d.spawn}, "daemon", "status")
+	if code != 0 || !strings.Contains(stdout, "agent image: not built yet") || !strings.Contains(stdout, "libgbm1, libnss3") {
+		t.Errorf("status: %d %q", code, stdout)
+	}
+	stdout, _, _ = rig(t, deps{spawner: d.spawn}, "daemon", "status", "--json")
+	var st api.StatusResult
+	if err := json.Unmarshal([]byte(stdout), &st); err != nil || st.AgentImage == nil || st.AgentImage.Built || len(st.AgentImage.Packages) != 2 {
+		t.Errorf("status --json: %s, %v", stdout, err)
+	}
+}

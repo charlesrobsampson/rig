@@ -50,9 +50,10 @@ type Server struct {
 	lock    *os.File
 	ln      net.Listener
 
-	mu       sync.RWMutex
-	handlers map[string]Handler
-	streams  map[string]StreamHandler
+	mu         sync.RWMutex
+	agentImage func(context.Context) *api.AgentImageStatus
+	handlers   map[string]Handler
+	streams    map[string]StreamHandler
 
 	connMu sync.Mutex
 	conns  map[net.Conn]struct{}
@@ -197,12 +198,26 @@ func (s *Server) shutdown() {
 	releaseInstance(s.lock, s.opts.PIDPath)
 }
 
-func (s *Server) status(context.Context, json.RawMessage) (any, error) {
-	return api.StatusResult{
+// SetAgentImage makes `status` carry the agent image's state, as f reports it.
+func (s *Server) SetAgentImage(f func(context.Context) *api.AgentImageStatus) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.agentImage = f
+}
+
+func (s *Server) status(ctx context.Context, _ json.RawMessage) (any, error) {
+	res := api.StatusResult{
 		Version:       s.opts.Version,
 		PID:           os.Getpid(),
 		UptimeSeconds: int64(s.clock.Now().Sub(s.started) / time.Second),
-	}, nil
+	}
+	s.mu.RLock()
+	f := s.agentImage
+	s.mu.RUnlock()
+	if f != nil {
+		res.AgentImage = f(ctx)
+	}
+	return res, nil
 }
 
 // inflightCount counts requests being handled. Unlike a sync.WaitGroup it may be

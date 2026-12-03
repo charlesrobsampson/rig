@@ -139,10 +139,22 @@ type Docker struct {
 	AgentBase string `json:"agent_base"`
 	// ClaudeVersion is what the agent image's installer is asked for ("latest" by default).
 	ClaudeVersion string `json:"claude_version"`
+	// AgentPackages are system packages installed into the agent image when it is built,
+	// by the base image's package manager (apt-get or apk): the libraries a headless
+	// browser needs, say. Empty by default, and then the image is unchanged.
+	AgentPackages []string `json:"agent_packages,omitempty"`
 	// AgentPidsLimit caps the processes in each agent container, so one runaway ticket
 	// cannot exhaust the Docker VM for the others.
 	AgentPidsLimit int `json:"agent_pids_limit"`
 }
+
+// agentPackageName is what a package name may look like: no space, quote or shell
+// character, so a name cannot add to the install command it is put in.
+var agentPackageName = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9.+_:=~-]*$`)
+
+// ValidPackageName reports whether name may be listed in docker.agent_packages. The
+// agent image builder checks names with it too, so the two cannot disagree.
+func ValidPackageName(name string) bool { return agentPackageName.MatchString(name) }
 
 type PortRange struct {
 	Min int `json:"min"`
@@ -530,6 +542,16 @@ func validateGlobal(g Global) []string {
 	}
 	if g.Docker.AgentBase == "" {
 		add("docker.agent_base: an image name is required")
+	}
+	seenPkg := map[string]bool{}
+	for i, p := range g.Docker.AgentPackages {
+		switch {
+		case !ValidPackageName(p):
+			add("docker.agent_packages[%d]: %q is not a package name (letters, digits and . + _ : = ~ -, starting with a letter or digit)", i, p)
+		case seenPkg[p]:
+			add("docker.agent_packages[%d]: %q is listed twice", i, p)
+		}
+		seenPkg[p] = true
 	}
 	if g.Docker.AgentPidsLimit < 1 {
 		add("docker.agent_pids_limit: %d must be at least 1", g.Docker.AgentPidsLimit)
