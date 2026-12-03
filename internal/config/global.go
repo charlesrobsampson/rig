@@ -152,6 +152,10 @@ type Docker struct {
 // character, so a name cannot add to the install command it is put in.
 var agentPackageName = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9.+_:=~-]*$`)
 
+// ValidPackageName reports whether name may be listed in docker.agent_packages. The
+// agent image builder checks names with it too, so the two cannot disagree.
+func ValidPackageName(name string) bool { return agentPackageName.MatchString(name) }
+
 type PortRange struct {
 	Min int `json:"min"`
 	Max int `json:"max"`
@@ -542,7 +546,7 @@ func validateGlobal(g Global) []string {
 	seenPkg := map[string]bool{}
 	for i, p := range g.Docker.AgentPackages {
 		switch {
-		case !agentPackageName.MatchString(p):
+		case !ValidPackageName(p):
 			add("docker.agent_packages[%d]: %q is not a package name (letters, digits and . + _ : = ~ -, starting with a letter or digit)", i, p)
 		case seenPkg[p]:
 			add("docker.agent_packages[%d]: %q is listed twice", i, p)

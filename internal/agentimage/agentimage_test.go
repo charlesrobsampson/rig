@@ -301,6 +301,12 @@ func TestWithoutExtraPackagesTheImageIsUnchanged(t *testing.T) {
 	if recipe != string(raw) {
 		t.Error("the recipe is not the embedded Dockerfile byte for byte")
 	}
+	// The tag formula for no packages is what it was before the setting existed: a
+	// change here rebuilds every agent image. (If the Dockerfile itself is edited on
+	// purpose, this literal moves with it.)
+	if tag, _ := ensure(t, agentimage.New(fake(t), "", nil), "golang:1.24"); tag != "rig-agent:94db9e35ccc9" {
+		t.Errorf("tag without packages = %s, want rig-agent:94db9e35ccc9, the tag from before the setting", tag)
+	}
 	// An empty list is the same image, with the same tag, as no list.
 	d2 := fake(t)
 	a, _ := ensure(t, agentimage.New(d2, "", nil), "golang:1.24")
@@ -358,5 +364,31 @@ func TestStatusSaysWhetherTheImageWithThePackagesExistsWithoutBuilding(t *testin
 	d.Down(errors.New("daemon stopped"))
 	if _, err := b.Status(ctx, "golang:1.24"); !errors.Is(err, docker.ErrUnavailable) {
 		t.Errorf("docker down: %v", err)
+	}
+}
+
+// slowBuild stands in for Docker with a build that waits, outside the fake's own lock.
+type slowBuild struct {
+	docker.Docker
+	building, release chan struct{}
+}
+
+func (s slowBuild) BuildImage(ctx context.Context, spec docker.BuildSpec) error {
+	close(s.building)
+	<-s.release
+	return s.Docker.BuildImage(ctx, spec)
+}
+
+func TestStatusDoesNotWaitForABuild(t *testing.T) {
+	sd := slowBuild{Docker: fake(t), building: make(chan struct{}), release: make(chan struct{})}
+	b := agentimage.New(sd, "", nil).WithPackages([]string{"libnss3"})
+	done := make(chan struct{})
+	go func() { defer close(done); b.Ensure(ctx, "golang:1.24") }()
+	<-sd.building
+	st, err := b.Status(ctx, "golang:1.24") // would hang on the build lock
+	close(sd.release)
+	<-done
+	if err != nil || st.Built {
+		t.Errorf("status during the build: %+v, %v", st, err)
 	}
 }

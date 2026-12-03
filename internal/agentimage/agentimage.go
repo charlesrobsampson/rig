@@ -13,17 +13,13 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"regexp"
 	"sort"
 	"strings"
 	"sync"
 
+	"github.com/charlesrobsampson/rig/internal/config"
 	"github.com/charlesrobsampson/rig/internal/docker"
 )
-
-// packageName is what a package name may look like; docker.agent_packages is checked the
-// same way when the config is read.
-var packageName = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9.+_:=~-]*$`)
 
 // packagesStep is added after the recipe only when extra packages are asked for, so an
 // image without them is byte for byte what it was before the setting existed.
@@ -86,9 +82,9 @@ type Info struct {
 }
 
 // Status reports the image for base without building it.
+// It does not take the build lock: a build takes minutes and status must stay a cheap
+// read. plan only reads fields fixed before the builder is shared.
 func (b *Builder) Status(ctx context.Context, base string) (Info, error) {
-	b.mu.Lock()
-	defer b.mu.Unlock()
 	tag, _, _, err := b.plan(ctx, base)
 	if err != nil {
 		return Info{}, err
@@ -115,7 +111,7 @@ func (b *Builder) plan(ctx context.Context, base string) (tag string, recipe []b
 		return "", nil, nil, errors.New("an agent image needs a base image")
 	}
 	for _, p := range b.packages {
-		if !packageName.MatchString(p) {
+		if !config.ValidPackageName(p) {
 			return "", nil, nil, fmt.Errorf("docker.agent_packages: %q is not a package name", p)
 		}
 	}
