@@ -65,26 +65,27 @@ func (m *Manager) imageTag(ticket, service string) string {
 
 // serviceImage is the image the ticket's service was built into, found by its labels so
 // an image made under an older name is still used. It is the newest of them, or the
-// current name when none is labelled.
-func (m *Manager) serviceImage(ctx context.Context, ticket, service string) string {
+// current name when none is labelled. A failed listing is an error, not a silent
+// fallback to a name an older image would not have.
+func (m *Manager) serviceImage(ctx context.Context, ticket, service string) (string, error) {
 	tag := m.imageTag(ticket, service)
 	list, err := m.opts.Docker.ListImages(ctx, docker.Labels(ticket, service, docker.RoleService))
 	if err != nil {
-		return tag
+		return "", dockerError(fmt.Sprintf("ticket %q: look up the image of service %q", ticket, service), err)
 	}
 	var best *docker.ImageInfo
 	for i, img := range list {
 		if img.Ref == tag {
-			return tag
+			return tag, nil
 		}
 		if best == nil || img.Created.After(best.Created) {
 			best = &list[i]
 		}
 	}
 	if best != nil {
-		return best.Ref
+		return best.Ref, nil
 	}
-	return tag
+	return tag, nil
 }
 
 func (m *Manager) agentName(t domain.Ticket, service string) string {

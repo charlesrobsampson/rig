@@ -16,6 +16,6 @@ func (m *Manager) SetRemoveFile(f func(path string) error) { m.removeFile = f }
 func (m *Manager) Hold(id string) func() { return m.lock(id) }
 
 // ServiceImageForTest is the image the agent of a service is based on.
-func ServiceImageForTest(m *Manager, ticket, service string) string {
+func ServiceImageForTest(m *Manager, ticket, service string) (string, error) {
 	return m.serviceImage(context.Background(), ticket, service)
 }

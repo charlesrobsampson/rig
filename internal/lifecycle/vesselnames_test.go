@@ -14,18 +14,21 @@ import (
 	"github.com/charlesrobsampson/rig/internal/testkit"
 )
 
-// vesselOnDocker is a lifecycle for one vessel (its own home, directory and state) on a
-// Docker that other vessels share.
+// vesselOptions are the options of a lifecycle for one vessel (its own home, directory
+// and state) on a Docker that other vessels share.
+func vesselOptions(f *fixture, raw *testkit.FakeDocker, vessel string) lifecycle.Options {
+	return lifecycle.Options{
+		Dir: f.dir, States: f.states, Bus: f.bus, Vessel: vessel, Docker: docker.Scoped(raw, "/homes/"+vessel),
+		HealthProbe: (&probeFn{healthy: true}).probe, EgressBinary: fakeProxyBinary,
+		Global:              config.Global{Defaults: config.Defaults{Sandbox: domain.SandboxContainer, NetworkMode: domain.NetworkInternal, BranchPrefix: "rig/"}},
+		ServiceStartTimeout: 60 * time.Second, HealthPoll: time.Millisecond, Settle: 20 * time.Millisecond, StopGrace: time.Second,
+	}
+}
+
 func vesselOnDocker(t *testing.T, raw *testkit.FakeDocker, vessel string) *fixture {
 	t.Helper()
 	f := newFixture(t, domain.SandboxContainer)
-	probe := &probeFn{healthy: true}
-	f.lc = lifecycle.New(lifecycle.Options{
-		Dir: f.dir, States: f.states, Bus: f.bus, Vessel: vessel, Docker: docker.Scoped(raw, "/homes/"+vessel),
-		HealthProbe: probe.probe, EgressBinary: fakeProxyBinary,
-		Global:              config.Global{Defaults: config.Defaults{Sandbox: domain.SandboxContainer, NetworkMode: domain.NetworkInternal, BranchPrefix: "rig/"}},
-		ServiceStartTimeout: 60 * time.Second, HealthPoll: time.Millisecond, Settle: 20 * time.Millisecond, StopGrace: time.Second,
-	})
+	f.lc = lifecycle.New(vesselOptions(f, raw, vessel))
 	return f
 }
 
@@ -198,10 +201,119 @@ func TestAServiceImageOfTheOldNameIsFoundByItsLabels(t *testing.T) {
 	f := vesselOnDocker(t, raw, "osmo")
 	f.createWithImage("old1")
 	oldNamed(t, f, raw, "/homes/osmo", "old1")
-	if got := lifecycle.ServiceImageForTest(f.lc, "old1", "svc1"); got != "rig-old1-svc1:latest" {
-		t.Errorf("image = %q, want the old-tagged one", got)
+	if got, err := lifecycle.ServiceImageForTest(f.lc, "old1", "svc1"); err != nil || got != "rig-old1-svc1:latest" {
+		t.Errorf("image = %q, %v; want the old-tagged one", got, err)
 	}
-	if got := lifecycle.ServiceImageForTest(f.lc, "none", "svc1"); got != "rig-osmo-none-svc1:latest" {
-		t.Errorf("image of an unbuilt service = %q, want the new name", got)
+	if got, err := lifecycle.ServiceImageForTest(f.lc, "none", "svc1"); err != nil || got != "rig-osmo-none-svc1:latest" {
+		t.Errorf("image of an unbuilt service = %q, %v; want the new name", got, err)
+	}
+}
+
+// The state forgets each recorded network by its own name: a stop that removed the main
+// network but could not remove the old-named egress one (a foreign container is still
+// on it) keeps the egress record, and a later stop that removes it clears it.
+func TestStateForgetsAnOldNamedEgressNetworkOnlyWhenItIsGone(t *testing.T) {
+	t.Parallel()
+	raw := testkit.NewFakeDocker()
+	raw.AddImage("img")
+	clock := testkit.NewFakeClock(epoch)
+	f := vesselOnDocker(t, raw, "osmo")
+	f.createWithImage("old1")
+	_, egress := oldNamed(t, f, raw, "/homes/osmo", "old1")
+	f.mustStart("old1", domain.SandboxContainer) // keeps the old networks
+	// A start needs the real clock to see its proxy come up; the stops wait for containers
+	// to detach on the fake one.
+	opts := vesselOptions(f, raw, "osmo")
+	opts.Clock = clock
+	f.lc = lifecycle.New(opts)
+	c, err := raw.CreateContainer(ctx, docker.ContainerSpec{Name: "foreign", Image: "img", Network: egress.Name}) // no labels: not rig's
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw.StartContainer(ctx, c.ID)
+
+	done := make(chan error, 1)
+	go func() { _, err := f.stop("old1", true, true); done <- err }()
+	deadline := time.After(testkit.WaitLimit)
+wait:
+	for {
+		clock.Advance(time.Second) // the wait for the container to detach runs on the fake clock
+		select {
+		case err := <-done:
+			if err == nil {
+				t.Fatal("the stop succeeded with a container still on the egress network")
+			}
+			break wait
+		case <-deadline:
+			t.Fatal("stop never gave up")
+		case <-time.After(time.Millisecond):
+		}
+	}
+	st := f.state("old1")
+	if st.Network.Name != "" {
+		t.Errorf("the main network is gone but state records %+v", st.Network)
+	}
+	if st.EgressNetwork == nil || st.EgressNetwork.Name != egress.Name {
+		t.Fatalf("the egress network is still there but state records %+v", st.EgressNetwork)
+	}
+
+	if err := raw.RemoveContainer(ctx, c.ID, true); err != nil {
+		t.Fatal(err)
+	}
+	f.mustStop("old1", true, true)
+	if st := f.state("old1"); st.EgressNetwork != nil {
+		t.Errorf("the egress network is gone but state records %+v", st.EgressNetwork)
+	}
+}
+
+// The other way round: the old-named egress network is already gone and the main one
+// cannot be removed (a foreign container is on it). The failed stop keeps the main
+// record and forgets the egress one.
+func TestAFailedStopForgetsAnOldNamedEgressNetworkThatIsGone(t *testing.T) {
+	t.Parallel()
+	raw := testkit.NewFakeDocker()
+	raw.AddImage("img")
+	clock := testkit.NewFakeClock(epoch)
+	f := vesselOnDocker(t, raw, "osmo")
+	f.createWithImage("old1")
+	main, egress := oldNamed(t, f, raw, "/homes/osmo", "old1")
+	f.mustStart("old1", domain.SandboxContainer)
+	opts := vesselOptions(f, raw, "osmo")
+	opts.Clock = clock
+	f.lc = lifecycle.New(opts)
+
+	c, err := raw.CreateContainer(ctx, docker.ContainerSpec{Name: "foreign", Image: "img", Network: main.Name})
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw.StartContainer(ctx, c.ID)
+	// The proxy is on the egress network; take it off by removing it with the network.
+	raw.RemoveContainer(ctx, "rig-osmo-old1-egress", true)
+	if err := raw.RemoveNetwork(ctx, egress.ID); err != nil {
+		t.Fatal(err)
+	}
+
+	done := make(chan error, 1)
+	go func() { _, err := f.stop("old1", true, true); done <- err }()
+	deadline := time.After(testkit.WaitLimit)
+	for {
+		clock.Advance(time.Second)
+		select {
+		case err := <-done:
+			if err == nil {
+				t.Fatal("the stop succeeded with a container still on the main network")
+			}
+			st := f.state("old1")
+			if st.Network.Name != main.Name {
+				t.Errorf("the main network is still there but state records %+v", st.Network)
+			}
+			if st.EgressNetwork != nil {
+				t.Errorf("the egress network is gone but state records %+v", st.EgressNetwork)
+			}
+			return
+		case <-deadline:
+			t.Fatal("stop never gave up")
+		case <-time.After(time.Millisecond):
+		}
 	}
 }
