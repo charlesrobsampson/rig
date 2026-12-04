@@ -35,7 +35,7 @@ func TestInternalModeRunsAProxyThatIsTheOnlyThingOnTheEgressNetwork(t *testing.T
 	addDeps(t, path, "dependencies:\n  - name: db\n    image: postgres:16\negress: {allow: [\"*.example.org\", API.anthropic.com]}\n")
 	dk.AddImage("postgres:16")
 	res := f.mustStart("demo", domain.SandboxContainer)
-	if res.Network == nil || !res.Network.Internal || res.Network.Egress != "rig-demo-egress" {
+	if res.Network == nil || !res.Network.Internal || res.Network.Egress != "rig-default-demo-egress" {
 		t.Fatalf("network = %+v", res.Network)
 	}
 
@@ -52,15 +52,15 @@ func TestInternalModeRunsAProxyThatIsTheOnlyThingOnTheEgressNetwork(t *testing.T
 	if proxy.Env["ALLOW_PORTS"] != "443" || proxy.Env["LISTEN"] != ":3128" {
 		t.Errorf("env = %v", proxy.Env)
 	}
-	if _, onEgress := proxy.Networks["rig-demo-egress"]; !onEgress {
+	if _, onEgress := proxy.Networks["rig-default-demo-egress"]; !onEgress {
 		t.Errorf("the proxy needs the egress network to reach out: %v", proxy.Networks)
 	}
-	if aliases := proxy.Networks["rig-demo"].Aliases; !contains(aliases, "rig-default-demo-egress") {
+	if aliases := proxy.Networks["rig-default-demo"].Aliases; !contains(aliases, "rig-default-demo-egress") {
 		t.Errorf("the proxy must be reachable by name on the internal network: %v", proxy.Networks)
 	}
 
 	// everything else is on the internal network only
-	egressNet, _ := dk.InspectNetwork(ctx, "rig-demo-egress")
+	egressNet, _ := dk.InspectNetwork(ctx, "rig-default-demo-egress")
 	if len(egressNet.Containers) != 1 || egressNet.Containers[0] != proxy.ID {
 		t.Errorf("egress network members = %v, want only the proxy %s", egressNet.Containers, proxy.ID)
 	}
@@ -69,7 +69,7 @@ func TestInternalModeRunsAProxyThatIsTheOnlyThingOnTheEgressNetwork(t *testing.T
 		if err != nil {
 			t.Fatal(err)
 		}
-		if _, leaked := c.Networks["rig-demo-egress"]; leaked || len(c.Networks) != 1 {
+		if _, leaked := c.Networks["rig-default-demo-egress"]; leaked || len(c.Networks) != 1 {
 			t.Errorf("%s is on %v; it must not touch the egress network", name, c.Networks)
 		}
 	}

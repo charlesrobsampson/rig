@@ -58,7 +58,7 @@ func (m *Manager) prepareContainerAgent(ctx context.Context, l loaded, svc domai
 		if (svc.Name == domain.ReviewerService || svc.Name == domain.TesterService) && l.ticket.Review != nil {
 			toolchain = l.ticket.Review.Of // the reviewer uses the reviewed service's image
 		}
-		base = m.imageTag(l.id, toolchain) // the service's own toolchain
+		base = m.serviceImage(ctx, l.id, toolchain) // the service's own toolchain
 	}
 	image, _, err := m.agentImages.Ensure(ctx, base)
 	if err != nil {

@@ -9,7 +9,6 @@ import (
 
 	"github.com/charlesrobsampson/rig/internal/api"
 	"github.com/charlesrobsampson/rig/internal/docker"
-	"github.com/charlesrobsampson/rig/internal/docker/network"
 	"github.com/charlesrobsampson/rig/internal/domain"
 	"github.com/charlesrobsampson/rig/internal/state"
 )
@@ -168,10 +167,10 @@ func (m *Manager) syncTornDown(ctx context.Context, l loaded) {
 				s.Dependencies[dep.Name] = state.DependencyState{Status: domain.ServiceStopped}
 			}
 		}
-		if !remaining["network "+network.Name(l.id)] {
+		if s.Network.Name != "" && !remaining["network "+s.Network.Name] {
 			s.Network = state.Network{}
 		}
-		if !remaining["network "+network.EgressName(l.id)] {
+		if s.EgressNetwork != nil && !remaining["network "+s.EgressNetwork.Name] {
 			s.EgressNetwork = nil
 		}
 		return nil

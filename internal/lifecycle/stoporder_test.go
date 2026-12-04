@@ -143,8 +143,8 @@ func TestStopTearsDownInOrderAndRemovesTheCheckoutLast(t *testing.T) {
 		"remove container rig-default-demo-svc-svc1 (checkout present)",
 		"remove container rig-default-demo-dep-db (checkout present)",
 		"remove container rig-default-demo-egress (checkout present)",
-		"remove network rig-demo-egress (checkout present)",
-		"remove network rig-demo (checkout present)",
+		"remove network rig-default-demo-egress (checkout present)",
+		"remove network rig-default-demo (checkout present)",
 	}
 	if strings.Join(order, "\n") != strings.Join(want, "\n") {
 		t.Errorf("order of operations:\n%s\nwant:\n%s", strings.Join(order, "\n"), strings.Join(want, "\n"))
@@ -174,7 +174,7 @@ func TestADirtyCheckoutAbortsBeforeAnythingIsTouched(t *testing.T) {
 	if panes, _ := rt.List(ctx); len(panes) != 1 {
 		t.Errorf("the agent's pane was closed: %v", panes)
 	}
-	if _, err := rd.InspectNetwork(ctx, "rig-demo"); err != nil {
+	if _, err := rd.InspectNetwork(ctx, "rig-default-demo"); err != nil {
 		t.Errorf("the network is gone: %v", err)
 	}
 	if !exists(filepath.Join(res.Checkouts[0].Path, "unsaved.txt")) {
@@ -257,7 +257,7 @@ func TestAPartialFailureIsReportedWithWhatRemainsAndRetries(t *testing.T) {
 		t.Fatalf("error = %v", err)
 	}
 	details := strings.Join(apiErr.Details, "\n")
-	for _, want := range []string{"service svc1", "device or resource busy", "networks were left in place", "still there:", "container rig-default-demo-svc-svc1", "network rig-demo", "the checkouts were kept"} {
+	for _, want := range []string{"service svc1", "device or resource busy", "networks were left in place", "still there:", "container rig-default-demo-svc-svc1", "network rig-default-demo", "the checkouts were kept"} {
 		if !strings.Contains(details, want) {
 			t.Errorf("details lack %q:\n%s", want, details)
 		}
@@ -317,7 +317,7 @@ func TestStopSweepsLeftoversLabelledForTheTicket(t *testing.T) {
 	t.Parallel()
 	f, rd, _, _, _ := stopFixture(t)
 	// a container an earlier crash left behind, known to no state file
-	c, _ := rd.CreateContainer(ctx, docker.ContainerSpec{Name: "rig-demo-orphan", Image: "postgres:16", Labels: docker.Labels("demo", "ghost", docker.RoleService), Network: "rig-demo"})
+	c, _ := rd.CreateContainer(ctx, docker.ContainerSpec{Name: "rig-demo-orphan", Image: "postgres:16", Labels: docker.Labels("demo", "ghost", docker.RoleService), Network: "rig-default-demo"})
 	rd.StartContainer(ctx, c.ID)
 	res := f.mustStop("demo", false, false)
 	if list, _ := rd.ListContainers(ctx, map[string]string{"rig.ticket": "demo"}); len(list) != 0 {
@@ -332,7 +332,7 @@ func TestStopListsEverythingItRemoved(t *testing.T) {
 	t.Parallel()
 	f, _, _, _, _ := stopFixture(t)
 	res := f.mustStop("demo", false, false)
-	want := "container rig-default-demo-coder,container rig-default-demo-dep-db,container rig-default-demo-egress,container rig-default-demo-svc-svc1,network rig-demo,network rig-demo-egress"
+	want := "container rig-default-demo-coder,container rig-default-demo-dep-db,container rig-default-demo-egress,container rig-default-demo-svc-svc1,network rig-default-demo,network rig-default-demo-egress"
 	if got := strings.Join(res.Resources, ","); got != want {
 		t.Errorf("resources = %s\nwant %s", got, want)
 	}

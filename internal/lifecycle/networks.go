@@ -38,7 +38,7 @@ func (m *Manager) provisionNetworks(ctx context.Context, l loaded, sandbox domai
 	if m.opts.Docker == nil || !m.needsDocker(l.ticket, sandbox) {
 		return nil, nil
 	}
-	nets, err := network.New(m.opts.Docker, m.opts.Clock).Ensure(ctx, l.id, m.networkMode(l.ticket, sandbox))
+	nets, err := m.networks().Ensure(ctx, l.id, m.networkMode(l.ticket, sandbox), recordedNetworks(l.state))
 	if err != nil {
 		return nil, dockerError(fmt.Sprintf("ticket %q: prepare its network", l.id), err)
 	}
@@ -60,12 +60,29 @@ func (m *Manager) provisionNetworks(ctx context.Context, l loaded, sandbox domai
 	return info, nil
 }
 
+// networks is the network manager, naming new networks for this vessel.
+func (m *Manager) networks() *network.Manager {
+	nm := network.New(m.opts.Docker, m.opts.Clock)
+	nm.Vessel = m.vessel()
+	return nm
+}
+
+// recordedNetworks is what a ticket's state says about its networks: how an old-named
+// network is found, as a rebuilt name would miss it.
+func recordedNetworks(st state.State) network.Recorded {
+	rec := network.Recorded{Main: network.Ref{Name: st.Network.Name, ID: st.Network.ID}}
+	if st.EgressNetwork != nil {
+		rec.Egress = network.Ref{Name: st.EgressNetwork.Name, ID: st.EgressNetwork.ID}
+	}
+	return rec
+}
+
 // removeNetworks removes the ticket's networks if it has any recorded.
 func (m *Manager) removeNetworks(ctx context.Context, id string, st state.State) error {
 	if m.opts.Docker == nil || st.Network.Name == "" {
 		return nil
 	}
-	if err := network.New(m.opts.Docker, m.opts.Clock).Remove(ctx, id); err != nil {
+	if err := m.networks().Remove(ctx, id, recordedNetworks(st)); err != nil {
 		return dockerError(fmt.Sprintf("ticket %q: remove its network", id), err)
 	}
 	return nil

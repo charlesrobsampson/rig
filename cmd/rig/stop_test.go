@@ -160,7 +160,7 @@ func TestStopListsWhatItRemovedAndStoppingTwiceIsQuiet(t *testing.T) {
 		t.Fatalf("start: %q", stderr)
 	}
 	stdout, stderr, code := rig(t, d, "stop", "demo")
-	if code != 0 || !strings.Contains(stdout, "removed: container rig-default-demo-coder, network rig-demo") {
+	if code != 0 || !strings.Contains(stdout, "removed: container rig-default-demo-coder, network rig-default-demo") {
 		t.Errorf("first stop: code %d, stdout %q, stderr %q", code, stdout, stderr)
 	}
 	stdout, stderr, code = rig(t, d, "stop", "demo")

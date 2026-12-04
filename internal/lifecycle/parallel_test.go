@@ -65,7 +65,7 @@ func TestTwoTicketsOfTheSameServiceRunSideBySide(t *testing.T) {
 	if list, _ := dk.ListContainers(ctx, map[string]string{docker.LabelTicket: "alpha"}); len(list) != 0 {
 		t.Errorf("alpha's containers remain: %v", list)
 	}
-	if _, err := dk.InspectNetwork(ctx, "rig-alpha"); err == nil {
+	if _, err := dk.InspectNetwork(ctx, "rig-default-alpha"); err == nil {
 		t.Error("alpha's network remains")
 	}
 	for _, name := range []string{"rig-default-beta-svc-svc1", "rig-default-beta-dep-db"} {
@@ -73,7 +73,7 @@ func TestTwoTicketsOfTheSameServiceRunSideBySide(t *testing.T) {
 			t.Errorf("%s = %+v, %v; stopping alpha must not touch it", name, c, err)
 		}
 	}
-	if _, err := dk.InspectNetwork(ctx, "rig-beta"); err != nil {
+	if _, err := dk.InspectNetwork(ctx, "rig-default-beta"); err != nil {
 		t.Errorf("beta's network is gone: %v", err)
 	}
 	if _, err := dk.Resolve("rig-default-beta-svc-svc1", "db"); err != nil {
