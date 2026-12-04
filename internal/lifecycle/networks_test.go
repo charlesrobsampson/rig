@@ -44,7 +44,7 @@ func TestStartCreatesTheTicketNetworkOnce(t *testing.T) {
 	f, dk, _ := dockerFixture(t, domain.NetworkBridge)
 	f.create("demo", testkit.NewRepo(t))
 	res := f.mustStart("demo", domain.SandboxContainer)
-	if res.Network == nil || res.Network.Name != "rig-demo" || res.Network.Internal || res.Network.Egress != "" {
+	if res.Network == nil || res.Network.Name != "rig-default-demo" || res.Network.Internal || res.Network.Egress != "" {
 		t.Fatalf("network = %+v", res.Network)
 	}
 	again := f.mustStart("demo", domain.SandboxContainer)
@@ -52,7 +52,7 @@ func TestStartCreatesTheTicketNetworkOnce(t *testing.T) {
 		t.Errorf("a second start made another network: %v", networkNames(t, dk))
 	}
 	st := f.state("demo")
-	if st.Network.Name != "rig-demo" || st.Network.ID != res.Network.ID || st.EgressNetwork != nil {
+	if st.Network.Name != "rig-default-demo" || st.Network.ID != res.Network.ID || st.EgressNetwork != nil {
 		t.Errorf("state network = %+v, egress %+v", st.Network, st.EgressNetwork)
 	}
 }
@@ -62,15 +62,15 @@ func TestInternalModeCreatesAnInternalNetworkAndTheEgressBridge(t *testing.T) {
 	f, dk, _ := dockerFixture(t, domain.NetworkInternal)
 	f.create("demo", testkit.NewRepo(t))
 	res := f.mustStart("demo", domain.SandboxContainer)
-	if res.Network == nil || !res.Network.Internal || res.Network.Egress != "rig-demo-egress" {
+	if res.Network == nil || !res.Network.Internal || res.Network.Egress != "rig-default-demo-egress" {
 		t.Fatalf("network = %+v", res.Network)
 	}
-	main, _ := dk.InspectNetwork(ctx, "rig-demo")
-	egress, _ := dk.InspectNetwork(ctx, "rig-demo-egress")
+	main, _ := dk.InspectNetwork(ctx, "rig-default-demo")
+	egress, _ := dk.InspectNetwork(ctx, "rig-default-demo-egress")
 	if !main.Internal || egress.Internal {
 		t.Errorf("internal flags: main %v, egress %v", main.Internal, egress.Internal)
 	}
-	if st := f.state("demo"); st.EgressNetwork == nil || st.EgressNetwork.Name != "rig-demo-egress" {
+	if st := f.state("demo"); st.EgressNetwork == nil || st.EgressNetwork.Name != "rig-default-demo-egress" {
 		t.Errorf("egress not recorded: %+v", st.EgressNetwork)
 	}
 }
@@ -82,7 +82,7 @@ func TestTheTicketsNetworkModeComesFromTicketYaml(t *testing.T) {
 	raw, _ := os.ReadFile(filepath.Join(path, "ticket.yaml"))
 	os.WriteFile(filepath.Join(path, "ticket.yaml"), append(raw, []byte("docker:\n  network_mode: internal\n")...), 0o600)
 	f.mustStart("demo", domain.SandboxContainer)
-	if n, err := dk.InspectNetwork(ctx, "rig-demo"); err != nil || !n.Internal {
+	if n, err := dk.InspectNetwork(ctx, "rig-default-demo"); err != nil || !n.Internal {
 		t.Errorf("network = %+v, %v; the ticket asked for internal", n, err)
 	}
 }
@@ -94,7 +94,7 @@ func TestTwoTicketsGetTheirOwnNetworks(t *testing.T) {
 	f.create("two", testkit.NewRepo(t))
 	f.mustStart("one", domain.SandboxContainer)
 	f.mustStart("two", domain.SandboxContainer)
-	if got := networkNames(t, dk); strings.Join(got, ",") != "rig-one,rig-two" {
+	if got := networkNames(t, dk); strings.Join(got, ",") != "rig-default-one,rig-default-two" {
 		t.Errorf("networks = %v", got)
 	}
 }
@@ -132,7 +132,7 @@ func TestAMismatchedExistingNetworkIsAConflict(t *testing.T) {
 	t.Parallel()
 	f, dk, _ := dockerFixture(t, domain.NetworkInternal)
 	f.create("demo", testkit.NewRepo(t))
-	dk.CreateNetwork(ctx, docker.NetworkSpec{Name: "rig-demo", Labels: docker.Labels("demo", "", docker.RoleNetwork)}) // not internal
+	dk.CreateNetwork(ctx, docker.NetworkSpec{Name: "rig-default-demo", Labels: docker.Labels("demo", "", docker.RoleNetwork)}) // not internal
 	_, err := f.start("demo", domain.SandboxContainer)
 	if apiCode(t, err) != api.CodeConflict || !strings.Contains(err.Error(), "internal") {
 		t.Errorf("error = %v", err)
@@ -158,7 +158,7 @@ func TestStopWithAForeignContainerStillAttachedReportsItAndKeepsTheCheckout(t *t
 	f, dk, clock := dockerFixture(t, domain.NetworkBridge)
 	f.create("demo", testkit.NewRepo(t))
 	res := f.mustStart("demo", domain.SandboxContainer)
-	c, _ := dk.CreateContainer(ctx, docker.ContainerSpec{Name: "rig-demo-api", Image: "img", Network: "rig-demo"}) // not rig's: no labels
+	c, _ := dk.CreateContainer(ctx, docker.ContainerSpec{Name: "rig-demo-api", Image: "img", Network: "rig-default-demo"}) // not rig's: no labels
 	dk.StartContainer(ctx, c.ID)
 
 	done := make(chan error, 1)

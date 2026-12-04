@@ -105,7 +105,7 @@ func TestAServiceRunsInAContainerWithItsCheckoutEnvAndPort(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got.State != docker.StateRunning || got.Image != "rig-demo-svc1:latest" {
+	if got.State != docker.StateRunning || got.Image != "rig-default-demo-svc1:latest" {
 		t.Errorf("container = %+v", got)
 	}
 	if len(got.Mounts) != 1 || got.Mounts[0].Source != res.Checkouts[0].Path || got.Mounts[0].Target != "/work" || got.Mounts[0].ReadOnly {
@@ -120,7 +120,7 @@ func TestAServiceRunsInAContainerWithItsCheckoutEnvAndPort(t *testing.T) {
 	if got.Labels["rig.ticket"] != "demo" || got.Labels["rig.service"] != "svc1" || got.Labels["rig.role"] != "service" {
 		t.Errorf("labels = %v", got.Labels)
 	}
-	if aliases := got.Networks["rig-demo"].Aliases; !contains(aliases, "svc1") {
+	if aliases := got.Networks["rig-default-demo"].Aliases; !contains(aliases, "svc1") {
 		t.Errorf("aliases = %v; peers must reach it as svc1", aliases)
 	}
 	spawned := dk.ContainerSpec("rig-default-demo-svc-svc1")
@@ -135,7 +135,7 @@ func TestAServiceRunsInAContainerWithItsCheckoutEnvAndPort(t *testing.T) {
 	if st.Status != domain.ServiceRunning || st.ContainerID != got.ID || st.HostPort != c.HostPort || st.Error != "" {
 		t.Errorf("state = %+v", st)
 	}
-	if built, _ := dk.ImageExists(ctx, "rig-demo-svc1:latest"); !built {
+	if built, _ := dk.ImageExists(ctx, "rig-default-demo-svc1:latest"); !built {
 		t.Error("the service image was not built")
 	}
 }
@@ -210,7 +210,7 @@ func TestAMissingDockerfileFailsBeforeAnythingIsCreated(t *testing.T) {
 	if list, _ := dk.ListContainers(ctx, nil); len(list) != 0 {
 		t.Errorf("containers created: %v", list)
 	}
-	if ok, _ := dk.ImageExists(ctx, "rig-demo-svc1:latest"); ok {
+	if ok, _ := dk.ImageExists(ctx, "rig-default-demo-svc1:latest"); ok {
 		t.Error("an image was built")
 	}
 	if f.state("demo").Services["svc1"].HostPort != 0 {

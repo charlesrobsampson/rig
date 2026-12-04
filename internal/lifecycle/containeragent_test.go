@@ -93,7 +93,7 @@ func TestTheAgentContainerHoldsOnlyWhatTheAgentNeeds(t *testing.T) {
 	if c.Labels["rig.role"] != "coder" || c.Labels["rig.service"] != "svc1" || c.Labels["rig.ticket"] != "demo" {
 		t.Errorf("labels = %v", c.Labels)
 	}
-	if _, onNet := c.Networks["rig-demo"]; !onNet || len(c.Networks) != 1 {
+	if _, onNet := c.Networks["rig-default-demo"]; !onNet || len(c.Networks) != 1 {
 		t.Errorf("networks = %v, want only the ticket's", c.Networks)
 	}
 	spec := dk.ContainerSpec("rig-default-demo-coder")
@@ -234,7 +234,7 @@ func TestTheAgentImageBuildsOnTheServicesOwnImageOrTheConfiguredBase(t *testing.
 				bases = append(bases, b.Args["BASE"])
 			}
 		}
-		if len(bases) != 1 || bases[0] != "rig-demo-svc1:latest" {
+		if len(bases) != 1 || bases[0] != "rig-default-demo-svc1:latest" {
 			t.Errorf("agent image bases = %v, want the service's own image", bases)
 		}
 	})

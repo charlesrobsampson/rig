@@ -52,19 +52,19 @@ func TestEnsureCreatesTheNetworkForTheMode(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			d, _, m := setup()
-			nets, err := m.Ensure(ctx, "demo", tt.mode)
+			nets, err := m.Ensure(ctx, "demo", tt.mode, network.Recorded{})
 			if err != nil {
 				t.Fatal(err)
 			}
-			if nets.Main.Name != "rig-demo" || nets.Main.Internal != tt.wantInternal {
+			if nets.Main.Name != "rig-default-demo" || nets.Main.Internal != tt.wantInternal {
 				t.Errorf("main = %+v", nets.Main)
 			}
 			if (nets.Egress != nil) != tt.wantEgress {
 				t.Fatalf("egress = %+v, want present=%v", nets.Egress, tt.wantEgress)
 			}
 			if tt.wantEgress {
-				if nets.Egress.Name != "rig-demo-egress" || nets.Egress.Internal {
-					t.Errorf("egress = %+v, want a normal bridge named rig-demo-egress", nets.Egress)
+				if nets.Egress.Name != "rig-default-demo-egress" || nets.Egress.Internal {
+					t.Errorf("egress = %+v, want a normal bridge named rig-default-demo-egress", nets.Egress)
 				}
 			}
 			for _, info := range []docker.NetworkInfo{nets.Main} {
@@ -81,11 +81,11 @@ func TestEnsureCreatesTheNetworkForTheMode(t *testing.T) {
 
 func TestEnsureIsRepeatable(t *testing.T) {
 	d, _, m := setup()
-	first, err := m.Ensure(ctx, "demo", domain.NetworkInternal)
+	first, err := m.Ensure(ctx, "demo", domain.NetworkInternal, network.Recorded{})
 	if err != nil {
 		t.Fatal(err)
 	}
-	second, err := m.Ensure(ctx, "demo", domain.NetworkInternal)
+	second, err := m.Ensure(ctx, "demo", domain.NetworkInternal, network.Recorded{})
 	if err != nil || second.Main.ID != first.Main.ID || second.Egress.ID != first.Egress.ID {
 		t.Errorf("second Ensure = %+v, %v; want the same networks", second, err)
 	}
@@ -96,25 +96,25 @@ func TestEnsureIsRepeatable(t *testing.T) {
 
 func TestTwoTicketsHaveSeparateNetworks(t *testing.T) {
 	d, _, m := setup()
-	a, _ := m.Ensure(ctx, "one", domain.NetworkBridge)
-	b, _ := m.Ensure(ctx, "two", domain.NetworkBridge)
+	a, _ := m.Ensure(ctx, "one", domain.NetworkBridge, network.Recorded{})
+	b, _ := m.Ensure(ctx, "two", domain.NetworkBridge, network.Recorded{})
 	if a.Main.ID == b.Main.ID || a.Main.Name == b.Main.Name {
 		t.Errorf("one = %+v, two = %+v", a.Main, b.Main)
 	}
-	if err := m.Remove(ctx, "one"); err != nil {
+	if err := m.Remove(ctx, "one", network.Recorded{}); err != nil {
 		t.Fatal(err)
 	}
-	if got := names(t, d); len(got) != 1 || got[0] != "rig-two" {
+	if got := names(t, d); len(got) != 1 || got[0] != "rig-default-two" {
 		t.Errorf("networks after removing one's = %v", got)
 	}
 }
 
 func TestEnsureRefusesANetworkWithTheWrongIsolation(t *testing.T) {
 	d, _, m := setup()
-	if _, err := m.Ensure(ctx, "demo", domain.NetworkBridge); err != nil {
+	if _, err := m.Ensure(ctx, "demo", domain.NetworkBridge, network.Recorded{}); err != nil {
 		t.Fatal(err)
 	}
-	_, err := m.Ensure(ctx, "demo", domain.NetworkInternal)
+	_, err := m.Ensure(ctx, "demo", domain.NetworkInternal, network.Recorded{})
 	if !errors.Is(err, network.ErrConflict) || !strings.Contains(err.Error(), "internal=false") {
 		t.Errorf("error = %v, want a conflict about the internal flag", err)
 	}
@@ -125,13 +125,13 @@ func TestEnsureRefusesANetworkWithTheWrongIsolation(t *testing.T) {
 
 func TestRigNeverUsesOrRemovesANetworkItDidNotMake(t *testing.T) {
 	d, _, m := setup()
-	if _, err := d.CreateNetwork(ctx, docker.NetworkSpec{Name: "rig-demo"}); err != nil { // someone else's, no labels
+	if _, err := d.CreateNetwork(ctx, docker.NetworkSpec{Name: "rig-default-demo"}); err != nil { // someone else's, no labels
 		t.Fatal(err)
 	}
-	if _, err := m.Ensure(ctx, "demo", domain.NetworkBridge); !errors.Is(err, network.ErrConflict) {
+	if _, err := m.Ensure(ctx, "demo", domain.NetworkBridge, network.Recorded{}); !errors.Is(err, network.ErrConflict) {
 		t.Errorf("Ensure = %v, want ErrConflict", err)
 	}
-	if err := m.Remove(ctx, "demo"); !errors.Is(err, network.ErrConflict) {
+	if err := m.Remove(ctx, "demo", network.Recorded{}); !errors.Is(err, network.ErrConflict) {
 		t.Errorf("Remove = %v, want ErrConflict", err)
 	}
 	if got := names(t, d); len(got) != 1 {
@@ -141,14 +141,14 @@ func TestRigNeverUsesOrRemovesANetworkItDidNotMake(t *testing.T) {
 
 func TestRemoveDeletesBothNetworksAndIsRepeatable(t *testing.T) {
 	d, _, m := setup()
-	m.Ensure(ctx, "demo", domain.NetworkInternal)
-	if err := m.Remove(ctx, "demo"); err != nil {
+	m.Ensure(ctx, "demo", domain.NetworkInternal, network.Recorded{})
+	if err := m.Remove(ctx, "demo", network.Recorded{}); err != nil {
 		t.Fatal(err)
 	}
 	if got := names(t, d); len(got) != 0 {
 		t.Errorf("networks left: %v", got)
 	}
-	if err := m.Remove(ctx, "demo"); err != nil {
+	if err := m.Remove(ctx, "demo", network.Recorded{}); err != nil {
 		t.Errorf("removing what is already gone: %v", err)
 	}
 }
@@ -166,11 +166,11 @@ func attach(t *testing.T, d *testkit.FakeDocker, name, net string) {
 
 func TestRemoveWaitsForContainersToDetach(t *testing.T) {
 	d, clock, m := setup()
-	m.Ensure(ctx, "demo", domain.NetworkBridge)
-	attach(t, d, "rig-demo-api", "rig-demo")
+	m.Ensure(ctx, "demo", domain.NetworkBridge, network.Recorded{})
+	attach(t, d, "rig-default-demo-api", "rig-default-demo")
 
 	done := make(chan error, 1)
-	go func() { done <- m.Remove(ctx, "demo") }()
+	go func() { done <- m.Remove(ctx, "demo", network.Recorded{}) }()
 	for range 8 { // two seconds pass with the container still attached
 		clock.Advance(250 * time.Millisecond)
 		time.Sleep(time.Millisecond)
@@ -180,7 +180,7 @@ func TestRemoveWaitsForContainersToDetach(t *testing.T) {
 		t.Fatalf("Remove returned early: %v", err)
 	default:
 	}
-	if err := d.RemoveContainer(ctx, "rig-demo-api", true); err != nil {
+	if err := d.RemoveContainer(ctx, "rig-default-demo-api", true); err != nil {
 		t.Fatal(err)
 	}
 	var err error
@@ -203,12 +203,12 @@ func TestRemoveWaitsForContainersToDetach(t *testing.T) {
 
 func TestRemoveGivesUpAndNamesWhatIsStillAttached(t *testing.T) {
 	d, clock, m := setup()
-	m.Ensure(ctx, "demo", domain.NetworkBridge)
-	attach(t, d, "rig-demo-api", "rig-demo")
-	attach(t, d, "rig-demo-dep-db", "rig-demo")
+	m.Ensure(ctx, "demo", domain.NetworkBridge, network.Recorded{})
+	attach(t, d, "rig-default-demo-api", "rig-default-demo")
+	attach(t, d, "rig-default-demo-dep-db", "rig-default-demo")
 
 	done := make(chan error, 1)
-	go func() { done <- m.Remove(ctx, "demo") }()
+	go func() { done <- m.Remove(ctx, "demo", network.Recorded{}) }()
 	var err error
 	testkit.Eventually(t, "Remove to give up", func() bool {
 		select {
@@ -219,7 +219,7 @@ func TestRemoveGivesUpAndNamesWhatIsStillAttached(t *testing.T) {
 			return false
 		}
 	})
-	if !errors.Is(err, docker.ErrInUse) || !strings.Contains(err.Error(), "rig-demo-api") || !strings.Contains(err.Error(), "rig-demo-dep-db") {
+	if !errors.Is(err, docker.ErrInUse) || !strings.Contains(err.Error(), "rig-default-demo-api") || !strings.Contains(err.Error(), "rig-default-demo-dep-db") {
 		t.Errorf("error = %v, want ErrInUse naming both containers", err)
 	}
 	if got := names(t, d); len(got) != 1 {
@@ -230,10 +230,78 @@ func TestRemoveGivesUpAndNamesWhatIsStillAttached(t *testing.T) {
 func TestDockerDownIsUnavailable(t *testing.T) {
 	d, _, m := setup()
 	d.Down(errors.New("daemon stopped"))
-	if _, err := m.Ensure(ctx, "demo", domain.NetworkBridge); !errors.Is(err, docker.ErrUnavailable) {
+	if _, err := m.Ensure(ctx, "demo", domain.NetworkBridge, network.Recorded{}); !errors.Is(err, docker.ErrUnavailable) {
 		t.Errorf("Ensure = %v", err)
 	}
-	if err := m.Remove(ctx, "demo"); !errors.Is(err, docker.ErrUnavailable) {
+	if err := m.Remove(ctx, "demo", network.Recorded{}); !errors.Is(err, docker.ErrUnavailable) {
 		t.Errorf("Remove = %v", err)
+	}
+}
+
+func TestNamesCarryTheVessel(t *testing.T) {
+	d, _, m := setup()
+	m.Vessel = "osmo"
+	nets, err := m.Ensure(ctx, "ask-1", domain.NetworkInternal, network.Recorded{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if nets.Main.Name != "rig-osmo-ask-1" || nets.Egress.Name != "rig-osmo-ask-1-egress" {
+		t.Errorf("names = %q, %q", nets.Main.Name, nets.Egress.Name)
+	}
+	if network.Name("default", "x") != "rig-default-x" || network.EgressName("default", "x") != "rig-default-x-egress" {
+		t.Error("default vessel names are wrong")
+	}
+	_ = d
+}
+
+// A ticket made under the older names keeps its networks while they exist, is found for
+// removal by what its state recorded, and gets the new names once they are gone.
+func TestOldNamedNetworksAreKeptFoundAndReplaced(t *testing.T) {
+	d, _, m := setup()
+	lbl := docker.Labels("demo", "", docker.RoleNetwork)
+	oldMain, _ := d.CreateNetwork(ctx, docker.NetworkSpec{Name: "rig-demo", Internal: true, Labels: lbl})
+	oldEgress, _ := d.CreateNetwork(ctx, docker.NetworkSpec{Name: "rig-demo-egress", Labels: lbl})
+	rec := network.Recorded{Main: network.Ref{Name: oldMain.Name, ID: oldMain.ID}, Egress: network.Ref{Name: oldEgress.Name, ID: oldEgress.ID}}
+
+	nets, err := m.Ensure(ctx, "demo", domain.NetworkInternal, rec)
+	if err != nil || nets.Main.ID != oldMain.ID || nets.Egress.ID != oldEgress.ID {
+		t.Fatalf("Ensure = %+v, %v; want the old networks kept", nets, err)
+	}
+	if got := names(t, d); len(got) != 2 {
+		t.Errorf("networks = %v, want just the old two", got)
+	}
+	if err := m.Remove(ctx, "demo", rec); err != nil {
+		t.Fatal(err)
+	}
+	if got := names(t, d); len(got) != 0 {
+		t.Errorf("networks after Remove = %v, want none", got)
+	}
+
+	nets, err = m.Ensure(ctx, "demo", domain.NetworkInternal, rec) // recorded, but gone
+	if err != nil || nets.Main.Name != "rig-default-demo" || nets.Egress.Name != "rig-default-demo-egress" {
+		t.Errorf("Ensure after removal = %+v, %v; want the new names", nets, err)
+	}
+}
+
+// Two homes on one Docker start the same ticket id: the names no longer collide.
+func TestTwoVesselsShareATicketID(t *testing.T) {
+	d, _, _ := setup()
+	mk := func(vessel string) *network.Manager {
+		m := network.New(d, testkit.NewFakeClock(epoch))
+		m.Vessel = vessel
+		return m
+	}
+	a, b := mk("osmo"), mk("jybe")
+	if _, err := a.Ensure(ctx, "ask-1", domain.NetworkBridge, network.Recorded{}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := b.Ensure(ctx, "ask-1", domain.NetworkBridge, network.Recorded{}); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.Remove(ctx, "ask-1", network.Recorded{}); err != nil {
+		t.Fatal(err)
+	}
+	if got := names(t, d); len(got) != 1 || got[0] != "rig-jybe-ask-1" {
+		t.Errorf("networks = %v, want only jybe's", got)
 	}
 }

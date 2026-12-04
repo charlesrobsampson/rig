@@ -147,14 +147,14 @@ func TestStartShowsTheTicketNetwork(t *testing.T) {
 	_, d, repo, _, dk := newEnvFull(t)
 	newTicket(t, d, "demo", repo)
 	stdout, stderr, code := rig(t, d, "start", "demo")
-	if code != 0 || !strings.Contains(stdout, "network rig-demo (bridge)") {
+	if code != 0 || !strings.Contains(stdout, "network rig-default-demo (bridge)") {
 		t.Fatalf("code %d, stdout %q, stderr %q", code, stdout, stderr)
 	}
-	if n, err := dk.InspectNetwork(context.Background(), "rig-demo"); err != nil || n.Labels["rig.ticket"] != "demo" {
+	if n, err := dk.InspectNetwork(context.Background(), "rig-default-demo"); err != nil || n.Labels["rig.ticket"] != "demo" {
 		t.Errorf("network = %+v, %v", n, err)
 	}
 	json, _, _ := rig(t, d, "start", "demo", "--json")
-	if !strings.Contains(json, `"network"`) || !strings.Contains(json, `"rig-demo"`) {
+	if !strings.Contains(json, `"network"`) || !strings.Contains(json, `"rig-default-demo"`) {
 		t.Errorf("--json lacks the network: %s", json)
 	}
 	if _, stderr, code := rig(t, d, "stop", "demo"); code != 0 {

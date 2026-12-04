@@ -1,6 +1,6 @@
 // Package network creates and removes a ticket's Docker networks (docs/formats.md §7):
-// `rig-<ticket>` for everything in the ticket, created with Docker's internal flag in
-// `internal` mode (no route out), plus `rig-<ticket>-egress`, a normal bridge that only
+// `rig-<vessel>-<ticket>` for everything in the ticket, created with Docker's internal flag in
+// `internal` mode (no route out), plus `rig-<vessel>-<ticket>-egress`, a normal bridge that only
 // the egress proxy joins (docs/spikes/05-egress.md).
 package network
 
@@ -20,8 +20,21 @@ import (
 // isolation, or not made by rig for this ticket).
 var ErrConflict = errors.New("network conflict")
 
-func Name(ticket string) string       { return "rig-" + ticket }
-func EgressName(ticket string) string { return "rig-" + ticket + "-egress" }
+// Name and EgressName are the names new networks get: the vessel is in them because a
+// network name is shared by every rig home on one Docker (a ticket id is only unique
+// within a vessel). A network made under the older `rig-<ticket>` is still found by the
+// name and id recorded in the ticket's state, never by a rebuilt name.
+func Name(vessel, ticket string) string       { return "rig-" + vessel + "-" + ticket }
+func EgressName(vessel, ticket string) string { return Name(vessel, ticket) + "-egress" }
+
+// Ref is a network recorded in a ticket's state.json: the name and id it had when made.
+type Ref struct{ Name, ID string }
+
+// Recorded is what a ticket's state says about its networks; the zero value is none.
+type Recorded struct {
+	Main   Ref
+	Egress Ref
+}
 
 // Networks are what a ticket has. Egress is nil unless the mode is internal.
 type Networks struct {
@@ -34,6 +47,8 @@ type Manager struct {
 	clock clock.Clock
 	// DetachTimeout is how long Remove waits for containers to leave (default 15s).
 	DetachTimeout time.Duration
+	// Vessel is the vessel new networks are named for (default "default").
+	Vessel string
 	// Poll is how often it looks again (default 250ms).
 	Poll time.Duration
 }
@@ -42,22 +57,22 @@ func New(d docker.Docker, c clock.Clock) *Manager {
 	if c == nil {
 		c = clock.Real()
 	}
-	return &Manager{d: d, clock: c, DetachTimeout: 15 * time.Second, Poll: 250 * time.Millisecond}
+	return &Manager{d: d, clock: c, Vessel: "default", DetachTimeout: 15 * time.Second, Poll: 250 * time.Millisecond}
 }
 
 // Ensure makes the ticket's networks exist for the mode and returns them. It is safe to
 // repeat: a network that is already there is reused. One that exists with the wrong
 // isolation (an `internal` flag that does not match the mode) is an error, never
 // silently kept, because a sandbox that is not isolated is the one failure that matters.
-func (m *Manager) Ensure(ctx context.Context, ticket string, mode domain.NetworkMode) (Networks, error) {
+func (m *Manager) Ensure(ctx context.Context, ticket string, mode domain.NetworkMode, rec Recorded) (Networks, error) {
 	internal := mode == domain.NetworkInternal
-	main, err := m.ensureOne(ctx, docker.NetworkSpec{Name: Name(ticket), Internal: internal, Labels: docker.Labels(ticket, "", docker.RoleNetwork)})
+	main, err := m.ensureOne(ctx, rec.Main, docker.NetworkSpec{Name: Name(m.Vessel, ticket), Internal: internal, Labels: docker.Labels(ticket, "", docker.RoleNetwork)})
 	if err != nil {
 		return Networks{}, err
 	}
 	nets := Networks{Main: main}
 	if internal {
-		egress, err := m.ensureOne(ctx, docker.NetworkSpec{Name: EgressName(ticket), Labels: docker.Labels(ticket, "", docker.RoleNetwork)})
+		egress, err := m.ensureOne(ctx, rec.Egress, docker.NetworkSpec{Name: EgressName(m.Vessel, ticket), Labels: docker.Labels(ticket, "", docker.RoleNetwork)})
 		if err != nil {
 			return Networks{}, err
 		}
@@ -66,8 +81,25 @@ func (m *Manager) Ensure(ctx context.Context, ticket string, mode domain.Network
 	return nets, nil
 }
 
-func (m *Manager) ensureOne(ctx context.Context, spec docker.NetworkSpec) (docker.NetworkInfo, error) {
+// kept returns the network a ticket recorded when it is still there and is the
+// ticket's own, so a ticket started under an older name keeps its network while it is
+// in use. Anything else (gone, or taken by another home or ticket) is not kept.
+func (m *Manager) kept(ctx context.Context, ref Ref, ticket string) (docker.NetworkInfo, bool) {
+	if ref.ID == "" {
+		return docker.NetworkInfo{}, false
+	}
+	info, err := m.d.InspectNetwork(ctx, ref.ID)
+	if err != nil || info.Labels[docker.LabelTicket] != ticket {
+		return docker.NetworkInfo{}, false
+	}
+	return info, true
+}
+
+func (m *Manager) ensureOne(ctx context.Context, rec Ref, spec docker.NetworkSpec) (docker.NetworkInfo, error) {
 	info, err := m.d.InspectNetwork(ctx, spec.Name)
+	if old, ok := m.kept(ctx, rec, spec.Labels[docker.LabelTicket]); ok {
+		info, err, spec.Name = old, nil, old.Name
+	}
 	if errors.Is(err, docker.ErrNotFound) {
 		info, err = m.d.CreateNetwork(ctx, spec)
 		if errors.Is(err, docker.ErrExists) { // another start created it between the two calls
@@ -86,11 +118,19 @@ func (m *Manager) ensureOne(ctx context.Context, spec docker.NetworkSpec) (docke
 	return info, nil
 }
 
-// Remove deletes the ticket's networks (the egress one first). Containers still
-// attached are given DetachTimeout to leave, then the error names them. Removing what
-// is already gone is fine.
-func (m *Manager) Remove(ctx context.Context, ticket string) error {
-	for _, name := range []string{EgressName(ticket), Name(ticket)} {
+// Remove deletes the ticket's networks (the egress one first): the ones recorded in its
+// state, by id, and the ones named for the vessel when nothing is recorded. Containers
+// still attached are given DetachTimeout to leave, then the error names them. Removing
+// what is already gone is fine.
+func (m *Manager) Remove(ctx context.Context, ticket string, rec Recorded) error {
+	egress, main := rec.Egress.ID, rec.Main.ID
+	if egress == "" {
+		egress = EgressName(m.Vessel, ticket)
+	}
+	if main == "" {
+		main = Name(m.Vessel, ticket)
+	}
+	for _, name := range []string{egress, main} {
 		if err := m.removeOne(ctx, name, ticket); err != nil {
 			return err
 		}

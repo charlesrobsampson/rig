@@ -616,3 +616,36 @@ func TestAnArchivedDiscardedTicketIsNotCheckedAsATicket(t *testing.T) {
 		t.Errorf("the archive was read as a ticket: %+v", res.Drift)
 	}
 }
+
+// Networks named for a vessel (rig-<vessel>-<ticket>) are found by their labels and the
+// name in state like the older rig-<ticket> ones: a recorded one is no drift, a stray
+// one is an orphan that --fix removes.
+func TestReconcileFindsVesselNamedNetworksAsWellAsOldOnes(t *testing.T) {
+	f := newFixture(t)
+	old := f.runningTicket("oldy") // network rig-oldy
+	fresh, err := f.dk.CreateNetwork(ctx, docker.NetworkSpec{Name: "rig-default-fresh", Labels: docker.Labels("fresh", "", docker.RoleNetwork)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.ticket("fresh", func(s *state.State) { s.Network = state.Network{Name: fresh.Name, ID: fresh.ID} })
+	ghost, _ := f.dk.CreateNetwork(ctx, docker.NetworkSpec{Name: "rig-default-ghost", Labels: docker.Labels("ghost", "", docker.RoleNetwork)})
+
+	res := f.run(false)
+	for _, d := range res.Drift {
+		if d.Kind == reconcile.NetworkMissing || strings.Contains(d.Detail, fresh.Name) || strings.Contains(d.Detail, old.network.Name) {
+			t.Errorf("drift %s %q for a network that is there and recorded", d.Kind, d.Detail)
+		}
+	}
+	if got := kinds(res); !strings.Contains(got, "ghost/:orphan_network") {
+		t.Errorf("drift = %s, want the stray vessel-named network as an orphan", got)
+	}
+	f.run(true)
+	if _, err := f.dk.InspectNetwork(ctx, ghost.ID); err == nil {
+		t.Error("the stray network is still there after --fix")
+	}
+	for _, n := range []docker.NetworkInfo{fresh, old.network} {
+		if _, err := f.dk.InspectNetwork(ctx, n.ID); err != nil {
+			t.Errorf("--fix removed %s: %v", n.Name, err)
+		}
+	}
+}
