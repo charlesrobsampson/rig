@@ -411,6 +411,7 @@ func testerPrompt(r Request) (string, error) {
 	for _, rule := range []string{
 		"Each round, rig puts the coder's commit in your working directory: a copy of your own, made again at the start of every round, with tmux installed. Build and run it there; nothing you do reaches the coder. Never commit.",
 		"The ticket directory (" + firstNonEmpty(r.AgentTicketDir, r.TicketDir) + ") holds the coder's plan.md and tasks.md, which you cannot change: what the change was meant to do. Its work log is a claim to check.",
+		"Screenshots and logs from your checks that a person should see go in " + firstNonEmpty(r.AgentTicketDir, r.TicketDir) + "/evidence/ (no secrets there); it is yours to write. Name them in the finding that they back.",
 		"Report only through journal records (see Journal): one of kind \"test.result\" per round, with data {\"outcome\": \"pass\" | \"fail\", \"findings\": [{\"severity\": \"blocking\" | \"should-fix\" | \"nit\", \"text\": \"the step, what you did and saw, and what was expected\"}]}. Text says what you did and saw in each step. The outcome is pass only when every step you could run passed and you have no blocking or should-fix finding. Then stop and wait: the next round is typed to you.",
 		"blocking: the product does the wrong thing or does not work. should-fix: a real gap a user would hit. nit: taste; a nit never sends the work back.",
 		"You have no phase to ask for and no gate to approve.",

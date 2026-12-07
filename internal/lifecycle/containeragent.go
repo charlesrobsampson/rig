@@ -56,9 +56,11 @@ func (m *Manager) prepareContainerAgent(ctx context.Context, l loaded, svc domai
 	if base == "" {
 		base = "debian:bookworm-slim"
 	}
+	// The reviewer and the tester are a reviewed ticket's other agents.
+	reviewed := (svc.Name == domain.ReviewerService || svc.Name == domain.TesterService) && l.ticket.Review != nil
 	if runsInDocker(svc) {
 		toolchain := svc.Name
-		if (svc.Name == domain.ReviewerService || svc.Name == domain.TesterService) && l.ticket.Review != nil {
+		if reviewed {
 			toolchain = l.ticket.Review.Of // the reviewer uses the reviewed service's image
 		}
 		var err error
@@ -90,19 +92,18 @@ func (m *Manager) prepareContainerAgent(ctx context.Context, l loaded, svc domai
 	for _, name := range ticketFiles {
 		if info, err := os.Stat(filepath.Join(l.dir, name)); err == nil && info.Mode().IsRegular() {
 			// The reviewer and the tester read the coder's ticket files; only the coder writes them.
-			readOnly := (svc.Name == domain.ReviewerService || svc.Name == domain.TesterService) && l.ticket.Review != nil
-			mounts = append(mounts, docker.Mount{Source: filepath.Join(l.dir, name), Target: agentTicketDir + "/" + name, ReadOnly: readOnly})
+			mounts = append(mounts, docker.Mount{Source: filepath.Join(l.dir, name), Target: agentTicketDir + "/" + name, ReadOnly: reviewed})
 		}
 	}
 	// The folder the coder leaves screenshots and logs in for a person to read. rig makes it
 	// on the host, so it belongs to the user the container runs as; Docker would make a
-	// missing mount source's parent root-owned. The reviewer and the tester read it only.
+	// missing mount source's parent root-owned. The tester writes there too; the reviewer reads it only.
 	evidence := filepath.Join(l.dir, evidenceDir)
 	if err := os.MkdirAll(evidence, 0o755); err != nil {
 		return agentLaunch{}, fmt.Errorf("prepare the evidence directory: %w", err)
 	}
 	mounts = append(mounts, docker.Mount{Source: evidence, Target: agentTicketDir + "/" + evidenceDir,
-		ReadOnly: (svc.Name == domain.ReviewerService || svc.Name == domain.TesterService) && l.ticket.Review != nil})
+		ReadOnly: reviewed && svc.Name == domain.ReviewerService})
 	events := EventsDir(l.dir, svc.Name)
 	if err := os.MkdirAll(events, 0o700); err != nil {
 		return agentLaunch{}, fmt.Errorf("prepare the events directory: %w", err)
