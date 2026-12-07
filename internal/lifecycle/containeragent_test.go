@@ -8,6 +8,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -76,6 +77,7 @@ func TestTheAgentContainerHoldsOnlyWhatTheAgentNeeds(t *testing.T) {
 		filepath.Join(path, "tasks.md") + " -> /rig/ticket/tasks.md rw",
 		filepath.Join(path, "manual-tests.md") + " -> /rig/ticket/manual-tests.md rw",
 		filepath.Join(path, "pr.md") + " -> /rig/ticket/pr.md rw",
+		filepath.Join(path, "evidence") + " -> /rig/ticket/evidence rw",
 		filepath.Join(path, ".rig-events", "svc1") + " -> /rig-events rw",
 		filepath.Join(path, ".rig-claude", "svc1") + " -> /rig/claude rw",
 	}
@@ -421,5 +423,28 @@ func TestTheAgentImageStatusIsAbsentWithoutDocker(t *testing.T) {
 	f, _, _ := agentsFixture(t, func(o *lifecycle.Options) { o.Docker = nil })
 	if st := f.lc.AgentImage(ctx); st != nil {
 		t.Errorf("status = %+v, want nil", st)
+	}
+}
+
+func TestTheEvidenceFolderIsTheAgentsToWriteAndTheHostsToRead(t *testing.T) {
+	t.Parallel()
+	f, _, _ := agentsFixture(t, nil)
+	path := f.create("demo", testkit.NewRepo(t))
+	f.mustStart("demo", domain.SandboxContainer)
+	dir := filepath.Join(path, "evidence")
+	info, err := os.Stat(dir)
+	if err != nil || !info.IsDir() {
+		t.Fatalf("evidence folder: %v", err)
+	}
+	// The container runs as the daemon's own user, so the folder is the agent's to write.
+	if st, ok := info.Sys().(*syscall.Stat_t); !ok || int(st.Uid) != os.Getuid() || info.Mode().Perm()&0o700 != 0o700 {
+		t.Errorf("evidence folder = %v, want owned by uid %d and writable", info.Mode(), os.Getuid())
+	}
+	if err := os.WriteFile(filepath.Join(dir, "shot.png"), []byte("png"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	f.mustStart("demo", domain.SandboxContainer) // a start again keeps what is there
+	if got, err := os.ReadFile(filepath.Join(dir, "shot.png")); err != nil || string(got) != "png" {
+		t.Errorf("evidence file after a restart = %q, %v", got, err)
 	}
 }

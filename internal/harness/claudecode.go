@@ -273,11 +273,16 @@ func commonRules(r Request) []string {
 	case later:
 		files = "plan.md, tasks.md, manual-tests.md and pr.md"
 	}
-	return []string{
+	rules := []string{
 		"Edit only your own service's checkout (your working directory) and, in the ticket directory (" + firstNonEmpty(r.AgentTicketDir, r.TicketDir) + "), " + files + ".",
 		"Never edit state.json or ticket.yaml.",
 		"Request phase transitions; never assume them. Gates are approved by a human only. To request one, leave a journal record (see Journal) of kind \"transition.request\" with data {\"to\": \"<phase>\", \"reason\": \"...\"}, then stop and wait; a human approves and moves the ticket, and you will be told.",
 	}
+	if r.AgentTicketDir != "" && r.ReviewOf == "" && r.TestOf == "" {
+		// Only a container has the folder, mounted writable for the coder alone.
+		rules = append(rules, "Leave screenshots and logs a person should see in "+r.AgentTicketDir+"/evidence/ (no secrets there); it is yours to write.")
+	}
+	return rules
 }
 
 // commitRule is said in every phase that changes code, with the reason: an agent's own
