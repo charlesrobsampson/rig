@@ -361,6 +361,14 @@ func (a *app) printStatus(cmd *cobra.Command, c *client.Client) error {
 // agentImageLine is the one line `rig daemon status` says about the agent image: whether
 // the image agents run on has the extra system packages docker.agent_packages names.
 func agentImageLine(s *api.AgentImageStatus) string {
+	line := agentPackagesLine(s)
+	if line != "" && s.Error == "" && len(s.Browsers) > 0 {
+		line += "; Playwright browsers fetched at build (docker.agent_browsers): " + strings.Join(s.Browsers, ", ")
+	}
+	return line
+}
+
+func agentPackagesLine(s *api.AgentImageStatus) string {
 	if s == nil {
 		return ""
 	}

@@ -392,3 +392,129 @@ func TestStatusDoesNotWaitForABuild(t *testing.T) {
 		t.Errorf("status during the build: %+v, %v", st, err)
 	}
 }
+
+// fakeFetch is a Runner that records its calls and writes what Playwright would: a file
+// only its owner can read, in a folder only its owner can search.
+type fakeFetch struct {
+	calls [][]string
+	err   error
+}
+
+func (f *fakeFetch) run(_ context.Context, env []string, name string, args ...string) error {
+	f.calls = append(f.calls, append(append([]string{}, env...), append([]string{name}, args...)...))
+	if f.err != nil {
+		return f.err
+	}
+	dir := strings.TrimPrefix(env[0], "PLAYWRIGHT_BROWSERS_PATH=")
+	if err := os.MkdirAll(filepath.Join(dir, "chromium_headless_shell-1"), 0o700); err != nil {
+		return err
+	}
+	if err := os.WriteFile(filepath.Join(dir, "chromium_headless_shell-1", "headless_shell"), []byte("x"), 0o700); err != nil {
+		return err
+	}
+	return os.WriteFile(filepath.Join(dir, "chromium_headless_shell-1", "data"), []byte("x"), 0o600)
+}
+
+func TestBrowsersAreFetchedOnTheHostAndCopiedIntoTheImage(t *testing.T) {
+	d := fake(t)
+	f := &fakeFetch{}
+	var perms = map[string]os.FileMode{}
+	var recipe string
+	d.OnBuild(func(spec docker.BuildSpec) error {
+		raw, _ := os.ReadFile(filepath.Join(spec.ContextDir, "Dockerfile"))
+		recipe = string(raw)
+		root := filepath.Join(spec.ContextDir, "ms-playwright")
+		return filepath.Walk(root, func(p string, info os.FileInfo, err error) error {
+			if err == nil {
+				rel, _ := filepath.Rel(root, p)
+				perms[rel] = info.Mode().Perm()
+			}
+			return err
+		})
+	})
+	b := agentimage.New(d, "", nil).WithPackages([]string{"libnss3"}).WithBrowsers([]string{"chromium-headless-shell"}).WithRunner(f.run)
+	ensure(t, b, "golang:1.24")
+
+	if len(f.calls) != 1 {
+		t.Fatalf("fetch calls = %v", f.calls)
+	}
+	c := f.calls[0]
+	if !strings.HasPrefix(c[0], "PLAYWRIGHT_BROWSERS_PATH=") || !strings.HasSuffix(c[0], "/ms-playwright") {
+		t.Errorf("env = %q", c[0])
+	}
+	if got := strings.Join(c[1:], " "); got != "npx playwright@1.65.2 install chromium-headless-shell" {
+		t.Errorf("command = %q", got)
+	}
+	// chmod -R a+rX: everything readable, directories and programs searchable.
+	for rel, want := range map[string]os.FileMode{".": 0o755, "chromium_headless_shell-1": 0o755, "chromium_headless_shell-1/headless_shell": 0o755, "chromium_headless_shell-1/data": 0o644} {
+		if perms[rel] != want {
+			t.Errorf("mode of %s = %v, want %v", rel, perms[rel], want)
+		}
+	}
+	for _, want := range []string{"ARG AGENT_PACKAGES", "COPY ms-playwright/ /opt/ms-playwright/", "ENV PLAYWRIGHT_BROWSERS_PATH=/opt/ms-playwright"} {
+		if !strings.Contains(recipe, want) {
+			t.Errorf("the recipe lacks %q:\n%s", want, recipe)
+		}
+	}
+	if strings.Contains(recipe, "chmod -R") && strings.Contains(recipe[strings.Index(recipe, "ms-playwright"):], "chmod") {
+		t.Error("the image must not chmod the browsers again: it doubles their layer")
+	}
+}
+
+func TestWithoutBrowsersNothingIsFetchedAndTheImageIsUnchanged(t *testing.T) {
+	d := fake(t)
+	f := &fakeFetch{}
+	base := agentimage.New(d, "", nil)
+	recipe, spec := recipeOf(t, base.WithRunner(f.run), d)
+	if len(f.calls) != 0 || strings.Contains(recipe, "ms-playwright") || strings.Contains(recipe, "PLAYWRIGHT") {
+		t.Errorf("calls %v, recipe:\n%s", f.calls, recipe)
+	}
+	if _, ok := spec.Labels["rig.agent-browsers"]; ok {
+		t.Errorf("labels = %v", spec.Labels)
+	}
+	empty := agentimage.New(d, "", nil).WithBrowsers(nil)
+	t1, _ := ensure(t, base, "golang:1.24")
+	t2, _ := ensure(t, empty, "golang:1.24")
+	if t1 != t2 {
+		t.Errorf("tags differ: %s %s", t1, t2)
+	}
+}
+
+func TestTheBrowserListMovesTheTagButItsOrderDoesNotAndAnExistingImageIsNotFetchedAgain(t *testing.T) {
+	d := fake(t)
+	f := &fakeFetch{}
+	mk := func(names ...string) *agentimage.Builder {
+		return agentimage.New(d, "", nil).WithBrowsers(names).WithRunner(f.run)
+	}
+	plain, _ := ensure(t, agentimage.New(d, "", nil), "golang:1.24")
+	a, built := ensure(t, mk("chromium", "chromium-headless-shell"), "golang:1.24")
+	b, built2 := ensure(t, mk("chromium-headless-shell", "chromium", "chromium"), "golang:1.24")
+	if a == plain || a != b || !built || built2 {
+		t.Errorf("tags %s %s %s, built %v %v", plain, a, b, built, built2)
+	}
+	if len(f.calls) != 1 {
+		t.Errorf("fetches = %d, want 1 (the second image existed)", len(f.calls))
+	}
+	if c, _ := ensure(t, mk("chromium"), "golang:1.24"); c == a {
+		t.Error("a different browser list kept the tag")
+	}
+}
+
+func TestAFailedFetchIsAClearErrorAndBuildsNothing(t *testing.T) {
+	d := fake(t)
+	f := &fakeFetch{err: errors.New("getaddrinfo ENOTFOUND cdn.playwright.dev")}
+	built := false
+	d.OnBuild(func(docker.BuildSpec) error { built = true; return nil })
+	_, _, err := agentimage.New(d, "", nil).WithBrowsers([]string{"chromium"}).WithRunner(f.run).Ensure(ctx, "golang:1.24")
+	if err == nil || !strings.Contains(err.Error(), "ENOTFOUND") || !strings.Contains(err.Error(), "Node") || built {
+		t.Errorf("err = %v, built %v", err, built)
+	}
+}
+
+func TestStatusSaysWhichBrowsersAreAskedFor(t *testing.T) {
+	d := fake(t)
+	info, err := agentimage.New(d, "", nil).WithBrowsers([]string{"chromium"}).Status(ctx, "golang:1.24")
+	if err != nil || len(info.Browsers) != 1 || info.Browsers[0] != "chromium" {
+		t.Errorf("info = %+v, %v", info, err)
+	}
+}

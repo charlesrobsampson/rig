@@ -25,6 +25,8 @@ type AgentImageStatus struct {
 	Tag      string   `json:"tag,omitempty"`
 	Built    bool     `json:"built"`
 	Packages []string `json:"packages"`
+	// Browsers are the Playwright browsers docker.agent_browsers asks for (absent when none).
+	Browsers []string `json:"browsers,omitempty"`
 	// Error is why the image could not be looked up (Docker unreachable, say).
 	Error string `json:"error,omitempty"`
 }
