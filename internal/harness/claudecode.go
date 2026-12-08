@@ -273,11 +273,16 @@ func commonRules(r Request) []string {
 	case later:
 		files = "plan.md, tasks.md, manual-tests.md and pr.md"
 	}
-	return []string{
+	rules := []string{
 		"Edit only your own service's checkout (your working directory) and, in the ticket directory (" + firstNonEmpty(r.AgentTicketDir, r.TicketDir) + "), " + files + ".",
 		"Never edit state.json or ticket.yaml.",
 		"Request phase transitions; never assume them. Gates are approved by a human only. To request one, leave a journal record (see Journal) of kind \"transition.request\" with data {\"to\": \"<phase>\", \"reason\": \"...\"}, then stop and wait; a human approves and moves the ticket, and you will be told.",
 	}
+	if r.AgentTicketDir != "" && r.ReviewOf == "" && r.TestOf == "" {
+		// Only a container has the folder, mounted writable for the coder alone.
+		rules = append(rules, "Leave screenshots and logs a person should see in "+r.AgentTicketDir+"/evidence/ (no secrets there); it is yours to write.")
+	}
+	return rules
 }
 
 // commitRule is said in every phase that changes code, with the reason: an agent's own
@@ -406,6 +411,7 @@ func testerPrompt(r Request) (string, error) {
 	for _, rule := range []string{
 		"Each round, rig puts the coder's commit in your working directory: a copy of your own, made again at the start of every round, with tmux installed. Build and run it there; nothing you do reaches the coder. Never commit.",
 		"The ticket directory (" + firstNonEmpty(r.AgentTicketDir, r.TicketDir) + ") holds the coder's plan.md and tasks.md, which you cannot change: what the change was meant to do. Its work log is a claim to check.",
+		"Screenshots and logs from your checks that a person should see go in " + firstNonEmpty(r.AgentTicketDir, r.TicketDir) + "/evidence/ (no secrets there); it is yours to write. Name them in the finding that they back.",
 		"Report only through journal records (see Journal): one of kind \"test.result\" per round, with data {\"outcome\": \"pass\" | \"fail\", \"findings\": [{\"severity\": \"blocking\" | \"should-fix\" | \"nit\", \"text\": \"the step, what you did and saw, and what was expected\"}]}. Text says what you did and saw in each step. The outcome is pass only when every step you could run passed and you have no blocking or should-fix finding. Then stop and wait: the next round is typed to you.",
 		"blocking: the product does the wrong thing or does not work. should-fix: a real gap a user would hit. nit: taste; a nit never sends the work back.",
 		"You have no phase to ask for and no gate to approve.",
