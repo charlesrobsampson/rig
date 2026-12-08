@@ -3,6 +3,7 @@ package lifecycle_test
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -192,9 +193,12 @@ func TestTheTesterGetsItsOwnCopyOfThePinnedCommitInATmuxImage(t *testing.T) {
 		if strings.Contains(m, r.coder) || strings.Contains(m, filepath.Join(r.path, "review")) {
 			t.Errorf("the tester has the coder's or reviewer's tree mounted: %s", m)
 		}
-		if strings.Contains(m, "/rig/ticket/") && !strings.HasSuffix(m, " ro") {
+		if strings.Contains(m, "/rig/ticket/") && !strings.HasSuffix(m, " ro") && !strings.HasSuffix(m, "/evidence -> /rig/ticket/evidence rw") {
 			t.Errorf("a ticket file is writable by the tester: %s", m)
 		}
+	}
+	if want := filepath.Join(r.path, "evidence") + " -> /rig/ticket/evidence rw"; !slices.Contains(mountSet(c), want) {
+		t.Errorf("mounts = %v, want the tester to write %s", mountSet(c), want)
 	}
 	for _, b := range r.dk.Builds() {
 		if strings.HasPrefix(b.Tag, "rig-agent-tmux:") {

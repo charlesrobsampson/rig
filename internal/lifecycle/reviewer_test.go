@@ -178,6 +178,9 @@ func TestAReviewRoundGivesTheReviewerAPinnedCopyOfTheCodersCommit(t *testing.T) 
 			t.Errorf("a ticket file is writable by the reviewer: %s", m)
 		}
 	}
+	if want := filepath.Join(r.path, "evidence") + " -> /rig/ticket/evidence ro"; !slices.Contains(mounts, want) {
+		t.Errorf("mounts = %v, want the reviewer to read %s", mounts, want)
+	}
 	if r.reviewerSpawns() != 1 {
 		t.Fatalf("reviewer spawned %d times", r.reviewerSpawns())
 	}

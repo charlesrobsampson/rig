@@ -565,3 +565,24 @@ func TestTheReviewerChecksPRMd(t *testing.T) {
 		}
 	}
 }
+
+func TestOnlyAnAgentThatWritesItIsToldOfTheEvidenceFolder(t *testing.T) {
+	dir := ticketDir(t, artifacts)
+	base := harness.Request{Ticket: ticket("api"), Service: "api", Phase: domain.PhaseImplement, TicketDir: dir, Dir: "/work"}
+	host := promptOf(launch(t, base))
+	base.AgentTicketDir = "/rig/ticket"
+	coder := promptOf(launch(t, base))
+	base.ReviewOf = "api"
+	reviewer := promptOf(launch(t, base))
+	base.ReviewOf, base.TestOf = "", "api"
+	tester := promptOf(launch(t, base))
+	if !strings.Contains(tester, "/rig/ticket/evidence/") {
+		t.Error("a container tester is not told of the evidence folder")
+	}
+	if !strings.Contains(coder, "/rig/ticket/evidence/") {
+		t.Error("a container coder is not told of the evidence folder")
+	}
+	if strings.Contains(host, "evidence/") || strings.Contains(reviewer, "/rig/ticket/evidence/") {
+		t.Error("an agent that cannot write the folder is told to")
+	}
+}
