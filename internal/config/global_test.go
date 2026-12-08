@@ -146,6 +146,9 @@ func TestLoadGlobalRejectsBadConfigFiles(t *testing.T) {
 		{"agent package with shell", `{"docker":{"agent_packages":["x;rm -rf /"]}}`, []string{"docker.agent_packages[0]"}},
 		{"agent package with substitution", `{"docker":{"agent_packages":["$(id)"]}}`, []string{"docker.agent_packages[0]"}},
 		{"agent package starting with a dash", `{"docker":{"agent_packages":["-y"]}}`, []string{"docker.agent_packages[0]"}},
+		{"unknown agent browser", `{"docker":{"agent_browsers":["firefox"]}}`, []string{"docker.agent_browsers[0]", "firefox"}},
+		{"empty agent browser", `{"docker":{"agent_browsers":["chromium",""]}}`, []string{"docker.agent_browsers[1]"}},
+		{"duplicate agent browser", `{"docker":{"agent_browsers":["chromium","chromium"]}}`, []string{"docker.agent_browsers[1]", "twice"}},
 		{"duplicate agent package", `{"docker":{"agent_packages":["libnss3","libgbm1","libnss3"]}}`, []string{"docker.agent_packages[2]", "libnss3", "twice"}},
 		{"bad egress host", `{"egress":{"default_allow":["bad host!"]}}`, []string{"egress.default_allow", "bad host!"}},
 		{"bad egress port", `{"egress":{"default_ports":[70000]}}`, []string{"egress.default_ports", "70000"}},
@@ -464,5 +467,19 @@ func TestAVesselsAgentPackagesReplaceTheMachinesWhole(t *testing.T) {
 	}
 	if !reflect.DeepEqual(g.Docker.AgentPackages, []string{"libnss3", "libgbm1"}) || src.Keys["docker.agent_packages"] != "machine" {
 		t.Errorf("packages = %v, source %q", g.Docker.AgentPackages, src.Keys["docker.agent_packages"])
+	}
+}
+
+func TestAgentBrowsersDefaultToNoneAndAVesselsListReplacesTheMachinesWhole(t *testing.T) {
+	g, err := load(t, `{}`, env{})
+	if err != nil || len(g.Docker.AgentBrowsers) != 0 {
+		t.Fatalf("default = %v, %v", g.Docker.AgentBrowsers, err)
+	}
+	g, src, _, err := loadOver(t, `{"docker":{"agent_browsers":["chromium"]}}`, `{"paths":{"home":"/v"},"docker":{"agent_browsers":["chromium-headless-shell"]}}`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(g.Docker.AgentBrowsers, []string{"chromium-headless-shell"}) || src.Keys["docker.agent_browsers"] != "vessel" {
+		t.Errorf("browsers = %v, source %q", g.Docker.AgentBrowsers, src.Keys["docker.agent_browsers"])
 	}
 }

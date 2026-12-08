@@ -184,6 +184,7 @@ func TestAgentImageLineSaysWhetherThePackagesAreIn(t *testing.T) {
 		{"none configured", &api.AgentImageStatus{Base: "debian:bookworm-slim"}, []string{"no extra system packages", "docker.agent_packages"}},
 		{"built", &api.AgentImageStatus{Base: "debian:bookworm-slim", Tag: "rig-agent:abc", Built: true, Packages: []string{"libgbm1", "libnss3"}}, []string{"rig-agent:abc", "2 extra system packages", "libgbm1, libnss3"}},
 		{"not built", &api.AgentImageStatus{Base: "debian:bookworm-slim", Tag: "rig-agent:abc", Packages: []string{"libnss3"}}, []string{"not built yet", "libnss3", "next agent starts"}},
+		{"browsers only", &api.AgentImageStatus{Base: "b", Tag: "rig-agent:abc", Built: true, Browsers: []string{"chromium-headless-shell"}}, []string{"no extra system packages", "docker.agent_browsers", "chromium-headless-shell"}},
 		{"docker down", &api.AgentImageStatus{Base: "b", Packages: []string{"x"}, Error: "docker is down"}, []string{"cannot tell", "docker is down"}},
 	}
 	for _, tt := range tests {

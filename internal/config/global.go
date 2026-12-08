@@ -143,6 +143,9 @@ type Docker struct {
 	// by the base image's package manager (apt-get or apk): the libraries a headless
 	// browser needs, say. Empty by default, and then the image is unchanged.
 	AgentPackages []string `json:"agent_packages,omitempty"`
+	// AgentBrowsers are Playwright browsers fetched on the host when the agent image is
+	// built and copied into it (AgentBrowserChoices). Empty by default: image unchanged.
+	AgentBrowsers []string `json:"agent_browsers,omitempty"`
 	// AgentPidsLimit caps the processes in each agent container, so one runaway ticket
 	// cannot exhaust the Docker VM for the others.
 	AgentPidsLimit int `json:"agent_pids_limit"`
@@ -155,6 +158,19 @@ var agentPackageName = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9.+_:=~-]*$`)
 // ValidPackageName reports whether name may be listed in docker.agent_packages. The
 // agent image builder checks names with it too, so the two cannot disagree.
 func ValidPackageName(name string) bool { return agentPackageName.MatchString(name) }
+
+// AgentBrowserChoices are the browsers docker.agent_browsers may name.
+var AgentBrowserChoices = []string{"chromium", "chromium-headless-shell"}
+
+// ValidBrowser reports whether name may be listed in docker.agent_browsers.
+func ValidBrowser(name string) bool {
+	for _, c := range AgentBrowserChoices {
+		if c == name {
+			return true
+		}
+	}
+	return false
+}
 
 type PortRange struct {
 	Min int `json:"min"`
@@ -552,6 +568,16 @@ func validateGlobal(g Global) []string {
 			add("docker.agent_packages[%d]: %q is listed twice", i, p)
 		}
 		seenPkg[p] = true
+	}
+	seenBrowser := map[string]bool{}
+	for i, b := range g.Docker.AgentBrowsers {
+		switch {
+		case !ValidBrowser(b):
+			add("docker.agent_browsers[%d]: %q is not a browser rig can fetch (one of %s)", i, b, strings.Join(AgentBrowserChoices, ", "))
+		case seenBrowser[b]:
+			add("docker.agent_browsers[%d]: %q is listed twice", i, b)
+		}
+		seenBrowser[b] = true
 	}
 	if g.Docker.AgentPidsLimit < 1 {
 		add("docker.agent_pids_limit: %d must be at least 1", g.Docker.AgentPidsLimit)

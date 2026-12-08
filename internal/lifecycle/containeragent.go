@@ -270,11 +270,17 @@ func (m *Manager) AgentImage(ctx context.Context) *api.AgentImageStatus {
 	}
 	base := m.opts.Global.Docker.AgentBase
 	st := &api.AgentImageStatus{Base: base, Packages: append([]string{}, m.opts.Global.Docker.AgentPackages...)}
+	if len(m.opts.Global.Docker.AgentBrowsers) > 0 {
+		st.Browsers = append([]string{}, m.opts.Global.Docker.AgentBrowsers...)
+	}
 	info, err := m.agentImages.Status(ctx, base)
 	if err != nil {
 		st.Error = err.Error()
 		return st
 	}
 	st.Tag, st.Built, st.Packages = info.Tag, info.Built, append([]string{}, info.Packages...)
+	if len(info.Browsers) > 0 {
+		st.Browsers = append([]string{}, info.Browsers...)
+	}
 	return st
 }
