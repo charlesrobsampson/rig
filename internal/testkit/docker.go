@@ -29,6 +29,7 @@ type FakeDocker struct {
 	kept     map[string]bool     // container names whose removal leaves them (Keep)
 	ctrs     map[string]*fakeCtr // by id
 	images   map[string]bool
+	arch     string // what ImageArch reports; amd64 when empty
 	imageInf map[string]docker.ImageInfo
 	cache    int64
 	nextImg  int
@@ -592,6 +593,26 @@ func (f *FakeDocker) ImageID(ctx context.Context, ref string) (string, error) {
 		return "", fmt.Errorf("%w: image %s", docker.ErrNotFound, ref)
 	}
 	return fmt.Sprintf("sha256:fake-%s-%d", ref, f.builds[ref]), nil
+}
+
+// SetArch sets the architecture ImageArch reports (default "amd64").
+func (f *FakeDocker) SetArch(arch string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.arch = arch
+}
+
+// ImageArch reports the architecture set with SetArch.
+func (f *FakeDocker) ImageArch(ctx context.Context, ref string) (string, error) {
+	unlock, err := f.begin(ctx)
+	if err != nil {
+		return "", err
+	}
+	defer unlock()
+	if f.arch == "" {
+		return "amd64", nil
+	}
+	return f.arch, nil
 }
 
 func (f *FakeDocker) CreateContainer(ctx context.Context, spec docker.ContainerSpec) (docker.ContainerInfo, error) {

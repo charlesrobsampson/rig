@@ -46,6 +46,21 @@ const PlaywrightVersion = "1.65.2"
 // agent user (any uid) can launch them.
 const BrowsersDir = "/opt/ms-playwright"
 
+// browserPlatform is the Playwright platform whose Linux build runs in an image of the
+// given architecture (docker's name for it). The host fetch is told this with
+// PLAYWRIGHT_HOST_PLATFORM_OVERRIDE; without it Playwright downloads the build for the
+// host's own system (macOS on a Mac), which cannot run in the container. The glibc build
+// for Debian 12 is the one the image's Chromium libraries (docs/formats.md) are listed for.
+func browserPlatform(arch string) (string, error) {
+	switch arch {
+	case "arm64":
+		return "debian12-arm64", nil
+	case "amd64":
+		return "debian12-x64", nil
+	}
+	return "", fmt.Errorf("docker.agent_browsers: no Linux Chromium build for the image architecture %q (arm64 and amd64 have one)", arch)
+}
+
 // browsersStep is added only when browsers are asked for. The browsers were fetched on
 // the host into the build context (the image has no Node, and Playwright has no apt
 // package for arm64), already world-readable: a chmod here would copy every file into a
@@ -129,7 +144,7 @@ func (b *Builder) WithRunner(r Runner) *Builder {
 
 // fetchBrowsers downloads the browsers into dir on the host, then makes everything in
 // it readable (and directories searchable) by everyone: chmod -R a+rX.
-func (b *Builder) fetchBrowsers(ctx context.Context, dir string) error {
+func (b *Builder) fetchBrowsers(ctx context.Context, dir, platform string) error {
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return err
 	}
@@ -141,7 +156,7 @@ func (b *Builder) fetchBrowsers(ctx context.Context, dir string) error {
 		run = execRunner
 	}
 	args := append([]string{"playwright@" + PlaywrightVersion, "install"}, b.browsers...)
-	if err := run(ctx, []string{"PLAYWRIGHT_BROWSERS_PATH=" + dir}, "npx", args...); err != nil {
+	if err := run(ctx, []string{"PLAYWRIGHT_BROWSERS_PATH=" + dir, "PLAYWRIGHT_HOST_PLATFORM_OVERRIDE=" + platform}, "npx", args...); err != nil {
 		return fmt.Errorf("fetch the browsers on the host (needs Node and network access): %w", err)
 	}
 	return filepath.WalkDir(dir, func(p string, d fs.DirEntry, err error) error {
@@ -173,7 +188,7 @@ type Info struct {
 // It does not take the build lock: a build takes minutes and status must stay a cheap
 // read. plan only reads fields fixed before the builder is shared.
 func (b *Builder) Status(ctx context.Context, base string) (Info, error) {
-	tag, _, _, err := b.plan(ctx, base)
+	tag, _, _, _, err := b.plan(ctx, base)
 	if err != nil {
 		return Info{}, err
 	}
@@ -198,19 +213,19 @@ func (b *Builder) recipe() []byte {
 
 // plan reads the certificates and works out the tag everything that goes into the image
 // leads to.
-func (b *Builder) plan(ctx context.Context, base string) (tag string, recipe []byte, certData [][]byte, err error) {
+func (b *Builder) plan(ctx context.Context, base string) (tag string, recipe []byte, certData [][]byte, platform string, err error) {
 	if base == "" {
-		return "", nil, nil, errors.New("an agent image needs a base image")
+		return "", nil, nil, "", errors.New("an agent image needs a base image")
 	}
 	for _, p := range b.packages {
 		if !config.ValidPackageName(p) {
-			return "", nil, nil, fmt.Errorf("docker.agent_packages: %q is not a package name", p)
+			return "", nil, nil, "", fmt.Errorf("docker.agent_packages: %q is not a package name", p)
 		}
 	}
 	certData = make([][]byte, len(b.certs))
 	for i, path := range b.certs {
 		if certData[i], err = os.ReadFile(path); err != nil {
-			return "", nil, nil, fmt.Errorf("read CA certificate %s: %w", path, err)
+			return "", nil, nil, "", fmt.Errorf("read CA certificate %s: %w", path, err)
 		}
 	}
 
@@ -220,7 +235,17 @@ func (b *Builder) plan(ctx context.Context, base string) (tag string, recipe []b
 		baseID, err = "ref:"+base, nil
 	}
 	if err != nil {
-		return "", nil, nil, fmt.Errorf("inspect the base image %s: %w", base, err)
+		return "", nil, nil, "", fmt.Errorf("inspect the base image %s: %w", base, err)
+	}
+
+	if len(b.browsers) > 0 {
+		arch, err := b.d.ImageArch(ctx, base)
+		if err != nil {
+			return "", nil, nil, "", fmt.Errorf("find the architecture of %s: %w", base, err)
+		}
+		if platform, err = browserPlatform(arch); err != nil {
+			return "", nil, nil, "", err
+		}
 	}
 
 	recipe = b.recipe()
@@ -239,9 +264,9 @@ func (b *Builder) plan(ctx context.Context, base string) (tag string, recipe []b
 	}
 	if len(b.browsers) > 0 {
 		list := strings.Join(b.browsers, " ")
-		h.Write([]byte(fmt.Sprintf("browsers playwright@%s %d:%s", PlaywrightVersion, len(list), list)))
+		h.Write([]byte(fmt.Sprintf("browsers playwright@%s %s %d:%s", PlaywrightVersion, platform, len(list), list)))
 	}
-	return "rig-agent:" + hex.EncodeToString(h.Sum(nil))[:12], recipe, certData, nil
+	return "rig-agent:" + hex.EncodeToString(h.Sum(nil))[:12], recipe, certData, platform, nil
 }
 
 // Ensure returns the tag of the agent image for base, building it first if it does not
@@ -250,7 +275,7 @@ func (b *Builder) Ensure(ctx context.Context, base string) (tag string, built bo
 	b.mu.Lock()
 	defer b.mu.Unlock()
 
-	tag, recipe, certData, err := b.plan(ctx, base)
+	tag, recipe, certData, platform, err := b.plan(ctx, base)
 	if err != nil {
 		return "", false, err
 	}
@@ -281,7 +306,7 @@ func (b *Builder) Ensure(ctx context.Context, base string) (tag string, built bo
 	}
 
 	if len(b.browsers) > 0 {
-		if err := b.fetchBrowsers(ctx, filepath.Join(dir, "ms-playwright")); err != nil {
+		if err := b.fetchBrowsers(ctx, filepath.Join(dir, "ms-playwright"), platform); err != nil {
 			return "", false, err
 		}
 	}

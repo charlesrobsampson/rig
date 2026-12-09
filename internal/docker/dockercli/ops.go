@@ -3,6 +3,7 @@ package dockercli
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -183,6 +184,30 @@ func (c *Client) ImageID(ctx context.Context, ref string) (string, error) {
 		return "", fmt.Errorf("%w: image %s", docker.ErrNotFound, ref)
 	}
 	return id, nil
+}
+
+// ImageArch asks for the image's architecture and, when the image is not local, for the
+// daemon's (docker info reports it as x86_64 or aarch64).
+func (c *Client) ImageArch(ctx context.Context, ref string) (string, error) {
+	res, err := c.run(ctx, "image", "inspect", "--format", "{{.Architecture}}", ref)
+	arch := strings.TrimSpace(res.Stdout)
+	if err != nil && !errors.Is(err, docker.ErrNotFound) {
+		return "", err
+	}
+	if err != nil || arch == "" {
+		info, err := c.run(ctx, "info", "--format", "{{.Architecture}}")
+		if err != nil {
+			return "", err
+		}
+		arch = strings.TrimSpace(info.Stdout)
+	}
+	switch arch {
+	case "amd64", "x86_64":
+		return "amd64", nil
+	case "arm64", "aarch64":
+		return "arm64", nil
+	}
+	return arch, nil
 }
 
 // runCallAllowFailure returns the result of a failed call too, unless docker itself is

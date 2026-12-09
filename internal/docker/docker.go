@@ -134,6 +134,10 @@ type Docker interface {
 	// ImageID returns the content id of a local image (its digest), so a cache can tell
 	// when a mutable tag such as golang:1.24 has moved. ErrNotFound if it is not local.
 	ImageID(ctx context.Context, ref string) (string, error)
+	// ImageArch returns the CPU architecture an image for ref is built for, as Go names
+	// it ("amd64" or "arm64"): the local image's, or the daemon's when ref is not local
+	// yet (a build pulls the base for the daemon's platform).
+	ImageArch(ctx context.Context, ref string) (string, error)
 	// ListImages returns one entry per tagged local image carrying every given label
 	// (as ListContainers does); an untagged image is left out.
 	ListImages(ctx context.Context, labels map[string]string) ([]ImageInfo, error)
