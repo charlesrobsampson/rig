@@ -3,6 +3,7 @@ package dockercli
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -188,12 +189,12 @@ func (c *Client) ImageID(ctx context.Context, ref string) (string, error) {
 // ImageArch asks for the image's architecture and, when the image is not local, for the
 // daemon's (docker info reports it as x86_64 or aarch64).
 func (c *Client) ImageArch(ctx context.Context, ref string) (string, error) {
-	res, err := c.runCallAllowFailure(ctx, "image", "inspect", "--format", "{{.Architecture}}", ref)
-	if err != nil {
+	res, err := c.run(ctx, "image", "inspect", "--format", "{{.Architecture}}", ref)
+	arch := strings.TrimSpace(res.Stdout)
+	if err != nil && !errors.Is(err, docker.ErrNotFound) {
 		return "", err
 	}
-	arch := strings.TrimSpace(res.Stdout)
-	if res.ExitCode != 0 || arch == "" {
+	if err != nil || arch == "" {
 		info, err := c.run(ctx, "info", "--format", "{{.Architecture}}")
 		if err != nil {
 			return "", err

@@ -459,6 +459,13 @@ func TestImageArch(t *testing.T) {
 	}
 }
 
+func TestImageArchDoesNotGuessWhenInspectFailsForAnotherReason(t *testing.T) {
+	c, _ := newClient(map[string]dockercli.Result{"image inspect": fail("Error response from daemon: i/o timeout"), "info --format": {Stdout: "aarch64\n"}})
+	if a, err := c.ImageArch(ctx, "x"); err == nil {
+		t.Errorf("ImageArch = %q, nil: want the inspect error, not the daemon's architecture", a)
+	}
+}
+
 func TestCreateContainerInitAndPidsLimitFlags(t *testing.T) {
 	c, s := newClient(map[string]dockercli.Result{"inspect --type": {Stdout: `[{"Id":"c1","Name":"/a","State":{"Status":"created"},"Config":{"Image":"img"}}]`}})
 	if _, err := c.CreateContainer(ctx, docker.ContainerSpec{Name: "a", Image: "img", Init: true, PidsLimit: 4096}); err != nil {
