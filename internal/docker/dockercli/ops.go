@@ -185,6 +185,30 @@ func (c *Client) ImageID(ctx context.Context, ref string) (string, error) {
 	return id, nil
 }
 
+// ImageArch asks for the image's architecture and, when the image is not local, for the
+// daemon's (docker info reports it as x86_64 or aarch64).
+func (c *Client) ImageArch(ctx context.Context, ref string) (string, error) {
+	res, err := c.runCallAllowFailure(ctx, "image", "inspect", "--format", "{{.Architecture}}", ref)
+	if err != nil {
+		return "", err
+	}
+	arch := strings.TrimSpace(res.Stdout)
+	if res.ExitCode != 0 || arch == "" {
+		info, err := c.run(ctx, "info", "--format", "{{.Architecture}}")
+		if err != nil {
+			return "", err
+		}
+		arch = strings.TrimSpace(info.Stdout)
+	}
+	switch arch {
+	case "amd64", "x86_64":
+		return "amd64", nil
+	case "arm64", "aarch64":
+		return "arm64", nil
+	}
+	return arch, nil
+}
+
 // runCallAllowFailure returns the result of a failed call too, unless docker itself is
 // unreachable (which is an error whatever the question was).
 func (c *Client) runCallAllowFailure(ctx context.Context, args ...string) (Result, error) {

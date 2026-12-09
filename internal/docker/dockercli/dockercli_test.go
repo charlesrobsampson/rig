@@ -442,6 +442,23 @@ func TestImageID(t *testing.T) {
 	}
 }
 
+func TestImageArch(t *testing.T) {
+	c, s := newClient(map[string]dockercli.Result{"image inspect": {Stdout: "arm64\n"}})
+	if a, err := c.ImageArch(ctx, "golang:1.24"); err != nil || a != "arm64" {
+		t.Errorf("ImageArch = %q, %v", a, err)
+	}
+	if got := strings.Join(s.last().Args, " "); got != "image inspect --format {{.Architecture}} golang:1.24" {
+		t.Errorf("args = %s", got)
+	}
+	// Not local yet: the daemon's architecture, which docker info spells x86_64 or aarch64.
+	for out, want := range map[string]string{"x86_64\n": "amd64", "aarch64\n": "arm64"} {
+		m, _ := newClient(map[string]dockercli.Result{"image inspect": fail("Error response from daemon: No such image: x"), "info --format": {Stdout: out}})
+		if a, err := m.ImageArch(ctx, "x"); err != nil || a != want {
+			t.Errorf("daemon %q: ImageArch = %q, %v, want %s", out, a, err, want)
+		}
+	}
+}
+
 func TestCreateContainerInitAndPidsLimitFlags(t *testing.T) {
 	c, s := newClient(map[string]dockercli.Result{"inspect --type": {Stdout: `[{"Id":"c1","Name":"/a","State":{"Status":"created"},"Config":{"Image":"img"}}]`}})
 	if _, err := c.CreateContainer(ctx, docker.ContainerSpec{Name: "a", Image: "img", Init: true, PidsLimit: 4096}); err != nil {

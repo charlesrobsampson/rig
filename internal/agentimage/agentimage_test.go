@@ -442,7 +442,10 @@ func TestBrowsersAreFetchedOnTheHostAndCopiedIntoTheImage(t *testing.T) {
 	if !strings.HasPrefix(c[0], "PLAYWRIGHT_BROWSERS_PATH=") || !strings.HasSuffix(c[0], "/ms-playwright") {
 		t.Errorf("env = %q", c[0])
 	}
-	if got := strings.Join(c[1:], " "); got != "npx playwright@1.65.2 install chromium-headless-shell" {
+	if c[1] != "PLAYWRIGHT_HOST_PLATFORM_OVERRIDE=debian12-x64" {
+		t.Errorf("platform env = %q", c[1])
+	}
+	if got := strings.Join(c[2:], " "); got != "npx playwright@1.65.2 install chromium-headless-shell" {
 		t.Errorf("command = %q", got)
 	}
 	// chmod -R a+rX: everything readable, directories and programs searchable.
@@ -516,5 +519,50 @@ func TestStatusSaysWhichBrowsersAreAskedFor(t *testing.T) {
 	info, err := agentimage.New(d, "", nil).WithBrowsers([]string{"chromium"}).Status(ctx, "golang:1.24")
 	if err != nil || len(info.Browsers) != 1 || info.Browsers[0] != "chromium" {
 		t.Errorf("info = %+v, %v", info, err)
+	}
+}
+
+func TestTheFetchIsForTheImagesPlatform(t *testing.T) {
+	for arch, want := range map[string]string{"arm64": "debian12-arm64", "amd64": "debian12-x64"} {
+		d := fake(t)
+		d.SetArch(arch)
+		f := &fakeFetch{}
+		ensure(t, agentimage.New(d, "", nil).WithBrowsers([]string{"chromium"}).WithRunner(f.run), "golang:1.24")
+		if len(f.calls) != 1 || f.calls[0][1] != "PLAYWRIGHT_HOST_PLATFORM_OVERRIDE="+want {
+			t.Errorf("%s: fetch = %v, want the override %s", arch, f.calls, want)
+		}
+	}
+}
+
+func TestTheImagesPlatformIsPartOfTheTag(t *testing.T) {
+	tagFor := func(arch string) string {
+		d := fake(t)
+		d.SetArch(arch)
+		st, err := agentimage.New(d, "", nil).WithBrowsers([]string{"chromium"}).Status(ctx, "golang:1.24")
+		if err != nil {
+			t.Fatal(err)
+		}
+		return st.Tag
+	}
+	if tagFor("arm64") == tagFor("amd64") {
+		t.Error("the tag is the same for arm64 and amd64")
+	}
+}
+
+func TestAnArchitectureWithoutALinuxChromiumFails(t *testing.T) {
+	d := fake(t)
+	d.SetArch("riscv64")
+	f := &fakeFetch{}
+	_, _, err := agentimage.New(d, "", nil).WithBrowsers([]string{"chromium"}).WithRunner(f.run).Ensure(ctx, "golang:1.24")
+	if err == nil || !strings.Contains(err.Error(), "riscv64") || len(f.calls) != 0 {
+		t.Errorf("err = %v, calls = %v", err, f.calls)
+	}
+}
+
+func TestWithoutBrowsersTheArchitectureIsNotAsked(t *testing.T) {
+	d := fake(t)
+	d.SetArch("riscv64")
+	if _, err := agentimage.New(d, "", nil).Status(ctx, "golang:1.24"); err != nil {
+		t.Errorf("status without browsers: %v", err)
 	}
 }
